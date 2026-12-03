@@ -1,7 +1,8 @@
 # Continuous integration for pull requests and the main branch.
-# Required status checks for the main branch ruleset: pr-title, markdown-lint, e2e and
-# build / package (job "build" calling build.yml). "conformance" and "docker" are not required,
-# see "Repository settings" in CONTRIBUTING.md.
+# Required status checks of the ruleset "main": pr-title, markdown-lint, e2e, build / package (job "build" calling
+# build.yml) and conformance / check (job "check" of the baseline workflow). "docker" is not required. Renaming one
+# of these jobs leaves pull requests waiting for the old name: change the ruleset together with the job, see
+# "Repository settings" in CONTRIBUTING.md.
 name: CI
 
 on:
@@ -27,7 +28,7 @@ jobs:
       pull-requests: read
     steps:
       - name: Check that the PR title follows Conventional Commits
-        uses: amannn/action-semantic-pull-request@v6
+        uses: amannn/action-semantic-pull-request@66e72920af32222769c386d81f89656ebcb6d6d5 # v6.1.4
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -37,10 +38,10 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Check out repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Lint Markdown files
-        uses: DavidAnson/markdownlint-cli2-action@v25
+        uses: DavidAnson/markdownlint-cli2-action@3ce8f712b5d8f31acd8e201be6d97e3d2bb23eb7 # v25.1.0
         with:
           globs: "**/*.md"
 
@@ -50,24 +51,24 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Check out repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
 
       # The runner image ships Google Chrome; Playwright uses it (channel "chrome"), so no browser is downloaded.
       - name: Build and run the file:// checks
         run: |
-          npm ci
+          npm ci --ignore-scripts
           npm run build
           npm run check:file
           npx playwright test
 
       - name: Upload traces of failed tests
         if: ${{ failure() }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: playwright-traces
           path: test-results/

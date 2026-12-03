@@ -3,6 +3,22 @@
 import { chromium } from 'playwright-core';
 import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
+import { readdirSync, statSync } from 'node:fs';
+
+// Size budget (#98): the script is parsed on every start, from disk and without a cache, so it must not grow silently,
+// for example when a full font is embedded again instead of the subset. dist/assets holds exactly these two files:
+// the fonts are inlined, and a font file next to them would be one the page never loads.
+const BUDGET = { 'app.js': 2 * 1024 * 1024, 'style.css': 128 * 1024 };
+const budgetProblems = [];
+const assets = readdirSync(resolve('dist/assets'));
+for (const name of assets) {
+  const size = statSync(resolve('dist/assets', name)).size;
+  const limit = BUDGET[name];
+  console.log(`dist/assets/${name}: ${size} bytes${limit ? ` (budget ${limit})` : ''}`);
+  if (limit === undefined) budgetProblems.push(`unexpected file dist/assets/${name}`);
+  else if (size > limit) budgetProblems.push(`dist/assets/${name} is ${size} bytes, more than its budget of ${limit}`);
+}
+for (const name of Object.keys(BUDGET)) if (!assets.includes(name)) budgetProblems.push(`dist/assets/${name} is missing`);
 
 const url = pathToFileURL(resolve('dist/index.html')).href;
 const channel = process.env.BROWSER_CHANNEL || 'chrome';
@@ -32,5 +48,6 @@ const env = await page.evaluate(async () => {
 console.log(`Browser: ${channel} ${browser.version()}`);
 console.log(env);
 console.log(problems.length ? `PROBLEMS:\n${problems.join('\n')}` : 'No console errors or warnings.');
+console.log(budgetProblems.length ? `SIZE BUDGET:\n${budgetProblems.join('\n')}` : 'Within the size budget.');
 await browser.close();
-process.exit(problems.length || !env.directoryPicker || !env.secureContext || !env.subtleCrypto || !env.font ? 1 : 0);
+process.exit(problems.length || budgetProblems.length || !env.directoryPicker || !env.secureContext || !env.subtleCrypto || !env.font ? 1 : 0);

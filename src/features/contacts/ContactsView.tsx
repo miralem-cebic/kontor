@@ -1,8 +1,9 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useDeferredValue, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { CheckGroup, Choice, Row, SelectField, TextArea, TextField } from '../../components/Field';
 import { Icon } from '../../components/Icon';
 import { ExportCsvButton } from '../export/ExportCsvButton';
 import { JumpNav, type JumpSection } from '../../components/JumpNav';
+import { ShowMore, usePaged } from '../../components/Paging';
 import {
   byContactName,
   CONTACT_LIMITS,
@@ -84,9 +85,13 @@ function ContactList({ onNew, onOpen, onImport }: { onNew: () => void; onOpen: (
   const all = useApp((s) => s.contacts);
   const [query, setQuery] = useState('');
   const [role, setRole] = useState<RoleFilter>('all');
+  // typing stays responsive: the list follows the search box when React has time for it (#89)
+  const search = useDeferredValue(query);
   const searchId = useId();
+  const table = useRef<HTMLTableElement>(null);
   const active = useMemo(() => [...all.values()].filter((c) => !c.deletedAt).sort(byContactName), [all]);
-  const shown = active.filter((c) => (role === 'all' || c.roles[role]) && contactMatches(c, query));
+  const shown = useMemo(() => active.filter((c) => (role === 'all' || c.roles[role]) && contactMatches(c, search)), [active, role, search]);
+  const page = usePaged(shown, `${search}\u0000${role}`);
 
   return (
     <div className="page wide">
@@ -124,22 +129,25 @@ function ContactList({ onNew, onOpen, onImport }: { onNew: () => void; onOpen: (
               {t('contacts.noMatch')}
             </p>
           ) : (
-            <table className="table">
-              <caption className="visually-hidden">{t('contacts.count', { n: shown.length })}</caption>
-              <thead>
-                <tr>
-                  <th scope="col">{t('contacts.colName')}</th>
-                  <th scope="col">{t('contacts.colRole')}</th>
-                  <th scope="col">{t('contacts.colCity')}</th>
-                  <th scope="col">{t('contacts.colNumber')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {shown.map((c) => (
-                  <ContactRow key={c.id} contact={c} onOpen={onOpen} />
-                ))}
-              </tbody>
-            </table>
+            <>
+              <table className="table" ref={table}>
+                <caption className="visually-hidden">{t('contacts.count', { n: shown.length })}</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">{t('contacts.colName')}</th>
+                    <th scope="col">{t('contacts.colRole')}</th>
+                    <th scope="col">{t('contacts.colCity')}</th>
+                    <th scope="col">{t('contacts.colNumber')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {page.rows.map((c) => (
+                    <ContactRow key={c.id} contact={c} onOpen={onOpen} />
+                  ))}
+                </tbody>
+              </table>
+              <ShowMore table={table} shown={page.rows.length} total={shown.length} onMore={page.showMore} />
+            </>
           )}
         </>
       )}

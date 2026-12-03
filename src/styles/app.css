@@ -221,6 +221,7 @@ code{font:12px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;backgrou
 .table{width:100%;border-collapse:separate;border-spacing:0;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-panel);box-shadow:var(--shadow-card);overflow:hidden}
 .table th{text-align:left;font-size:12px;font-weight:500;color:var(--text-3);padding:8px 10px;border-bottom:1px solid var(--line)}
 .table th:first-child,.table td:first-child{padding-left:14px}
+.show-more{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:12px 0 0;color:var(--text-2);font-size:13px}
 .table th:last-child,.table td:last-child{padding-right:14px}
 .table td{padding:0 10px;border-bottom:1px solid var(--line);height:44px;vertical-align:middle}
 .table tbody tr:last-child td{border-bottom:0}

@@ -6,9 +6,9 @@ import { toSafeFileName } from '../data/fs/fileNames';
 import { ensureReadWrite } from '../data/fs/permission';
 import { StorageDir, storageHandleStore } from '../data/fs/storageFs';
 import { checkSupport } from '../data/fs/support';
+import { backUpCompany } from './backup';
 import { acquireCompanyLock, waitForClosed, type ClosedMessage, type CompanyLock } from './companyLock';
 import type { CompanyId } from '../data/ids';
-import { dailyBackup } from '../data/maintenance';
 import { mergeCompany, mergeContact, mergeDocument, mergeExpense, mergeItem, mergePayout, sameJson } from '../data/merge';
 import { migrate } from '../data/migrations';
 import { emergencyKey, legacyEmergencyKey, Persister, readEmergencyCopy } from '../data/persister';
@@ -312,7 +312,7 @@ async function openRecords(r: FsRepository, entry: CompanyEntry, company: Compan
   if (entry.name !== company.name) await rememberCompany(entry.handle, company);
   set({ phase: 'ready', currentId: company.id, error: null, setupCancelable: false, takenOver: false });
   void loadLogo();
-  void maintenance(r);
+  scheduleBackup(r);
 }
 
 async function rememberCompany(handle: FileSystemDirectoryHandle, company: CompanyFile) {
@@ -392,27 +392,22 @@ export function recoverEmergencyCopy(company: CompanyFile, loaded: CompanyRecord
   return { recovered: { company: nextCompany, contacts, items, documents, payments: [], dunnings: [], quoteStatuses: [], expenses, payouts }, rejected: legacy };
 }
 
-/**
- * Daily backup of the state in the store. Errors here must not disturb the work. While files of the folder cannot be
- * read, the state is known to be incomplete: no backup is written, so that the older, complete ones are not pushed out
- * of the 14 that are kept (#96). The notice of the unreadable files says so.
- */
-async function maintenance(r: FsRepository) {
-  const { company, contacts, items, documents, payments, dunnings, quoteStatuses, expenses, payouts, loadIssues } = useApp.getState();
-  if (!company) return;
-  if (loadIssues.length) return console.warn('No daily backup: some files of the folder could not be read');
-  const res = await dailyBackup(r, {
-    company,
-    contacts: [...contacts.values()],
-    items: [...items.values()],
-    documents: [...documents.values()],
-    payments: [...payments.values()],
-    dunnings: [...dunnings.values()],
-    quoteStatuses: [...quoteStatuses.values()],
-    expenses: [...expenses.values()],
-    payouts: [...payouts.values()],
+/** Runs `run` when the page is idle (after the first paint of the opened company), at the latest after `timeout` ms */
+function whenIdle(run: () => void, timeout = 5_000) {
+  if (typeof requestIdleCallback === 'function') requestIdleCallback(run, { timeout });
+  else setTimeout(run, 0);
+}
+
+/** The daily backup of the open company, once the page is idle (#93); not when another company was opened meanwhile */
+function scheduleBackup(r: FsRepository) {
+  whenIdle(() => {
+    if (repo === r) void backUpCompany(r);
   });
-  if (!res.ok) console.warn('Backup of the company folder failed', res.error.cause);
+}
+
+/** User gesture: "Try again" when the daily backup could not be written (#93) */
+export async function retryBackup() {
+  if (repo) await backUpCompany(repo);
 }
 
 /**

@@ -25,7 +25,7 @@ Eine Firma hat einen Ordner. Er enthält diese Dateien und Unterordner:
 | `belege/<jahr>/<id>-<name>` | Die Belege zu den Ausgaben, als Datei kopiert |
 | `numbering/<bereich>.json` | Der Zähler der Nummernkreise (Rechnungen, Angebote) |
 | `audit/<JJJJ-MM>.jsonl` | Das Protokoll: eine JSON-Zeile je Vorgang, nur angehängt |
-| `backups/<JJJJ-MM-TT>.json` | Die tägliche Sicherung der Daten |
+| `backups/<JJJJ-MM-TT>.jsonl.gz` | Die tägliche Sicherung aller Datensätze, siehe unten (ältere Versionen von kontor schrieben `backups/<JJJJ-MM-TT>.json`) |
 | `.kontor/emergency-copy.key` | Ein zufälliger Schlüssel (32 Byte als 64 Hexziffern), mit dem kontor die Notfallkopie ungespeicherter Änderungen im Browser signiert. Versteckt, nicht im ZIP-Export; fehlt er, legt kontor einen neuen an |
 
 Der Ordner `listen/` ist im ZIP-Export dabei; er liegt nicht im Firmenordner. Er enthält jede Liste als CSV-Datei, siehe unten.
@@ -50,6 +50,12 @@ Die wichtigsten Felder:
 - **Belege**: Ein Beleg in `expenses/` ist entweder `{ "kind": "file", "year", "name", "type", "size", "sha256" }` für eine Datei in `belege/<year>/<name>`, oder `{ "kind": "link", "url" }` für einen Link (nur http oder https). Eine Datei ist `application/pdf`, `image/png` oder `image/jpeg`.
 - **Protokoll** (`audit/`): eine Zeile je Vorgang mit `at` (Zeitpunkt), `action` (zum Beispiel `issue`, `cancel`, `recordPayment`, `dunning`, `send`, `attachReceipt`, `bookPayout`), dem Dokument oder der Ausgabe und dem Gerät, auf dem der Vorgang geschah.
 - **Nummern** (`numbering/`): der höchste Zähler je Schlüssel, und die letzten Reservierungen.
+
+## Die tägliche Sicherung
+
+Einmal am Tag schreibt kontor alle Datensätze nach `backups/<JJJJ-MM-TT>.jsonl.gz`, sobald die Seite nach dem Öffnen nichts mehr zu tun hat. Die Datei ist mit gzip gepackt; jedes Archivprogramm entpackt sie. Darin steht je Zeile ein JSON-Objekt: zuerst `{ "kind": "backup", "schemaVersion", "createdAt" }`, dann `{ "kind": "company", "record": … }` und je Datensatz eine Zeile `{ "kind": …, "record": … }` mit `contact`, `item`, `document`, `payment`, `dunning`, `quoteStatus`, `expense` oder `payout`. `record` ist der Datensatz wie in seiner Datei, ausgestellte Dokumente vollständig mit ihrer Kopie der Stammdaten.
+
+kontor behält die neuesten 14 Sicherungen, solange sie zusammen höchstens 500 MB groß sind; die neueste bleibt immer. Ältere Sicherungen im Format `backups/<JJJJ-MM-TT>.json` (eine eingerückte JSON-Datei mit allen Datensätzen) zählen mit und werden ebenso entfernt. Kann die Sicherung nicht geschrieben werden, sagt die Seitenleiste das und bietet einen neuen Versuch an.
 
 ## Zahlen, Daten, Kennungen
 

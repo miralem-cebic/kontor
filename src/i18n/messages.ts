@@ -368,6 +368,7 @@ const MESSAGES_SRC = {
   'save.saved': { de: 'Gespeichert', en: 'Saved' },
   'save.failed': { de: 'Nicht gespeichert: {reason}', en: 'Not saved: {reason}' },
   'save.retry': { de: 'Erneut versuchen', en: 'Try again' },
+  'backup.failed': { de: 'Die tägliche Sicherung fehlt: {reason}', en: 'No daily backup today: {reason}' },
   'save.copyFailed': {
     de: 'Die ungespeicherten Änderungen konnten auch im Browser nicht gesichert werden (Speicher voll oder gesperrt). Bitte das Fenster nicht schließen, bevor sie gespeichert sind.',
     en: 'The unsaved changes could not be kept in the browser either (its storage is full or blocked). Please do not close this window before they are saved.',

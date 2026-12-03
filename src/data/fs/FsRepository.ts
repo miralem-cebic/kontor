@@ -3,10 +3,11 @@ import { InvalidFileError, migrate } from '../migrations';
 import { classifyError, ConflictError, type Asset, type BackupInfo, type FolderFile, type LoadIssue, type Repository, type StorageError } from '../repository';
 import { err, ok, type Result } from '../result';
 import { SCHEMA_VERSION } from '../schema';
-import type { AuditEntry, BackupFile, BackupSnapshot, CompanyFile, ContactFile, DocumentFile, DunningFile, ExpenseFile, ItemFile, NumberingFile, NumberRange, PaymentFile, PayoutFile, QuoteStatusFile } from '../types';
+import type { AuditEntry, BackupSnapshot, CompanyFile, ContactFile, DocumentFile, DunningFile, ExpenseFile, ItemFile, NumberingFile, NumberRange, PaymentFile, PayoutFile, QuoteStatusFile } from '../types';
+import { BACKUP_EXTENSION, backupStream } from '../backup';
 import { isSafeFileName, UnsafeFileNameError } from './fileNames';
 import { isReceiptYear } from '../../domain/receipt';
-import { writeFile, writeJson } from './jsonFile';
+import { writeFile, writeJson, writeStream } from './jsonFile';
 
 // Folder structure (see DEVELOPMENT.md for the planned rest):
 //   company.json
@@ -23,7 +24,7 @@ import { writeFile, writeJson } from './jsonFile';
 //   numbering/<range>.json     the counters and reservations of a number range
 //   audit/<YYYY-MM>.jsonl      what happened to documents, one JSON line each, only appended
 //   assets/<file>              logo files, named after their hash, never overwritten
-//   backups/<YYYY-MM-DD>.json  daily copy of company.json and the contacts
+//   backups/<YYYY-MM-DD>.jsonl.gz  daily backup of every record, one JSON line each, gzipped (earlier versions: .json)
 //   .kontor/emergency-copy.key the secret that signs the emergency copy in the browser (hidden, not in the exit archive)
 
 export const FILES = { company: 'company.json' } as const;
@@ -42,6 +43,8 @@ const toHex = (bytes: Uint8Array) => [...bytes].map((b) => b.toString(16).padSta
 const fromHex = (hex: string) => Uint8Array.from(hex.match(/../g) ?? [], (h) => parseInt(h, 16));
 
 const BACKUP_NAME = /^[A-Za-z0-9_-]{1,64}$/;
+/** A backup file: its name, then `.jsonl.gz`, or `.json` for the backups of earlier versions (#93) */
+const BACKUP_FILE = /^([A-Za-z0-9_-]{1,64})(?:\.jsonl\.gz|\.json)$/;
 /** A record file (contact, item) is named after its ID; other names (conflict copies of sync clients) are not read */
 const RECORD_FILE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.json$/;
 const isNotFound = (e: unknown) => e instanceof DOMException && e.name === 'NotFoundError';
@@ -526,8 +529,7 @@ export class FsRepository implements Repository {
     return attempt(async () => {
       if (!BACKUP_NAME.test(name)) throw new UnsafeFileNameError(name);
       const dir = await this.root.getDirectoryHandle(DIRS.backups, { create: true });
-      const backup: BackupFile = { schemaVersion: SCHEMA_VERSION, createdAt: new Date().toISOString(), ...snapshot };
-      await writeJson(dir, `${name}.json`, backup);
+      await writeStream(dir, `${name}${BACKUP_EXTENSION}`, backupStream(snapshot, new Date().toISOString()));
     });
   }
 
@@ -535,17 +537,19 @@ export class FsRepository implements Repository {
     return attempt(async () => {
       const files = await listFiles(await this.root.getDirectoryHandle(DIRS.backups, { create: true }));
       return [...files]
-        .filter(([n]) => n.endsWith('.json') && BACKUP_NAME.test(n.slice(0, -5)))
-        .map(([n, f]): BackupInfo => ({ name: n.slice(0, -5), lastModified: f.lastModified, size: f.size }))
-        .sort((a, b) => b.name.localeCompare(a.name));
+        .flatMap(([file, f]): BackupInfo[] => {
+          const name = BACKUP_FILE.exec(file)?.[1];
+          return name === undefined ? [] : [{ name, file, lastModified: f.lastModified, size: f.size }];
+        })
+        .sort((a, b) => b.name.localeCompare(a.name) || b.file.localeCompare(a.file));
     });
   }
 
-  removeBackup(name: string) {
+  removeBackup(file: string) {
     return attempt(async () => {
-      if (!BACKUP_NAME.test(name)) throw new UnsafeFileNameError(name);
+      if (!BACKUP_FILE.test(file)) throw new UnsafeFileNameError(file);
       const dir = await this.root.getDirectoryHandle(DIRS.backups, { create: true });
-      await dir.removeEntry(`${name}.json`).catch((e: unknown) => {
+      await dir.removeEntry(file).catch((e: unknown) => {
         if (!isNotFound(e)) throw e;
       });
     });

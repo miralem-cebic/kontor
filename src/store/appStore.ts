@@ -86,10 +86,12 @@ export interface AppState {
   loadIssues: readonly LoadIssue[];
   /** Why the logo of company.json is neither shown nor printed (#78); null when it is fine or there is none */
   logoProblem: StoredLogoProblem | 'unreadable' | null;
+  /** Why today's backup could not be written (#93); null when it was, or none was due */
+  backupFailed: StorageErrorKind | null;
   toast: Toast | null;
 }
 
-const initial: AppState = { company: null, contacts: new Map(), items: new Map(), documents: new Map(), payments: new Map(), dunnings: new Map(), quoteStatuses: new Map(), expenses: new Map(), payouts: new Map(), logoUrl: null, save: { state: 'saved' }, unsaved: [], emergencyCopyFailed: false, loadIssues: [], logoProblem: null, toast: null };
+const initial: AppState = { company: null, contacts: new Map(), items: new Map(), documents: new Map(), payments: new Map(), dunnings: new Map(), quoteStatuses: new Map(), expenses: new Map(), payouts: new Map(), logoUrl: null, save: { state: 'saved' }, unsaved: [], emergencyCopyFailed: false, loadIssues: [], logoProblem: null, backupFailed: null, toast: null };
 
 export const useApp = create<AppState>()(() => ({ ...initial }));
 const get = useApp.getState;
@@ -567,6 +569,9 @@ export const setLogoProblem = (logoProblem: AppState['logoProblem']) => {
 };
 export const setEmergencyCopyFailed = (emergencyCopyFailed: boolean) => {
   if (get().emergencyCopyFailed !== emergencyCopyFailed) set({ emergencyCopyFailed });
+};
+export const setBackupFailed = (backupFailed: StorageErrorKind | null) => {
+  if (get().backupFailed !== backupFailed) set({ backupFailed });
 };
 
 let toastSeq = 0;

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { ImportKind } from '../../domain/import';
-import { retrySave } from '../../app/session';
+import { retryBackup, retrySave } from '../../app/session';
 import { ErrorBoundary } from '../../components/ErrorBoundary';
 import { Icon, type IconName } from '../../components/Icon';
 import type { DocumentId } from '../../data/ids';
@@ -88,6 +88,7 @@ export function Shell() {
           <div className="sp" />
           <SaveStatus />
           <UnsavedChanges />
+          <BackupStatus />
         </nav>
       </ErrorBoundary>
       <main className="main">
@@ -139,6 +140,27 @@ function MainView({
     case 'settings':
       return <SettingsView />;
   }
+}
+
+/** Below the save status: today's backup could not be written (#93), with the reason; it can be tried again */
+function BackupStatus() {
+  const failed = useApp((s) => s.backupFailed);
+  const [busy, setBusy] = useState(false);
+  if (!failed) return null;
+  const retry = async () => {
+    setBusy(true);
+    await retryBackup();
+    setBusy(false);
+  };
+  return (
+    <div className="save error" role="alert">
+      <Icon n="alert" s={14} />
+      <span>{t('backup.failed', { reason: errorText(failed) })}</span>
+      <button type="button" className="btn sm" onClick={() => void retry()} disabled={busy}>
+        {t('save.retry')}
+      </button>
+    </div>
+  );
 }
 
 function SaveStatus() {

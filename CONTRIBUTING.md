@@ -15,7 +15,7 @@ For security issues, do not open a public issue. See [SECURITY.md](SECURITY.md).
 
 ## Workflow
 
-`main` is protected. Every change reaches it through a pull request:
+`main` is protected by a ruleset (see [Repository settings](#repository-settings-maintainers)). Every change reaches it through a pull request:
 
 1. **Discuss first** for anything larger than a small fix. Open an issue or comment on an existing one.
 2. **Fork** the repository (or create a branch if you have write access).
@@ -23,9 +23,9 @@ For security issues, do not open a public issue. See [SECURITY.md](SECURITY.md).
 4. **Make your change** and keep it focused. One pull request should solve one problem.
 5. **Commit** using [Conventional Commits](#commit-messages).
 6. **Open a pull request** against `main` and fill in the template.
-7. **Pass all checks.** CI must be green before a pull request can be merged.
-8. **Get a review.** At least one maintainer approval is required.
-9. **Merge.** We use squash merges, so the pull request title becomes the commit message on `main`.
+7. **Pass all checks.** The required checks must be green and the branch must be up to date with `main` before a pull request can be merged. Open review conversations must be resolved.
+8. **Get a review.** The maintainer reviews every pull request before it is merged. The ruleset does not require an approving review: kontor has one maintainer, and GitHub does not let anyone approve their own pull request.
+9. **Merge.** Only squash merges are allowed, so the pull request title becomes the commit message on `main`. The branch is deleted after the merge.
 
 ## Commit messages
 
@@ -68,7 +68,7 @@ npm ci
 npm run verify
 ```
 
-`npm run verify` runs the Markdown lint, ESLint (without warnings), the unit tests, the production build (with the type check) and the `file://` build check. A change is done when it is green. CI additionally runs the browser tests (`npm run test:e2e`, or `npm run verify:full` to run both; needs an installed Chrome), `npm audit` for the production dependencies, the check of the pull request title, the `docker` job (builds the container image and smoke tests it with `scripts/docker-smoke.sh`) and the `conformance` job against `baseline.json`. If `conformance` fails on a rule, fix it or add a waiver with a reason and an expiry date, see [DEVELOPMENT.md](DEVELOPMENT.md#conformance-engineering-baseline).
+`npm run verify` runs the Markdown lint, ESLint (without warnings), the unit tests, the production build (with the type check) and the `file://` build check. A change is done when it is green. CI additionally runs the browser tests (`npm run test:e2e`, or `npm run verify:full` to run both; needs an installed Chrome), `npm audit` (blocking for the production dependencies, a warning for the others), the check of the pull request title, the `docker` job (builds the container image and smoke tests it with `scripts/docker-smoke.sh`) and the `conformance` job against `baseline.json`. If `conformance` fails on a rule, fix it or add a waiver with a reason and an expiry date, see [DEVELOPMENT.md](DEVELOPMENT.md#conformance-engineering-baseline).
 
 - Keep changes small and focused. Avoid unrelated refactoring in the same pull request.
 - Match the style of the surrounding code and existing naming conventions.
@@ -121,32 +121,33 @@ Releases are created by maintainers. A release is published when a version tag i
 The [release workflow](.github/workflows/release.yml) then:
 
 - refuses to release tags that do not point to a commit on `main`,
-- builds the package and its SHA-256 checksum,
+- builds the package, its SHA-256 checksum and an SBOM of the bundled packages (`kontor-<version>.cdx.json`, CycloneDX),
+- attests the build provenance of the zip and the SBOM (check with `gh attestation verify kontor-<version>.zip -R miralem-cebic/kontor`),
 - publishes a GitHub release with the changelog section and the generated release notes.
 
 Tags containing a hyphen (for example `v1.2.0-rc.1`) are published as pre-releases.
 
 ## Repository settings (maintainers)
 
-These settings live in the GitHub UI and are not stored in the repository. Maintainers should configure them as follows.
+These settings live on GitHub, not in the repository. They are set as follows; `gh api repos/miralem-cebic/kontor/rulesets` and `gh api repos/miralem-cebic/kontor/rules/branches/main` show the rules in force.
 
-**Branch protection or ruleset for `main`:**
+**Ruleset `main`** (the default branch, active, no bypass, so it applies to administrators too):
 
-- Require a pull request before merging, with at least 1 approving review.
-- Dismiss stale approvals when new commits are pushed.
-- Require status checks to pass: `pr-title`, `markdown-lint`, `e2e`, and `build / package`.
-- Require branches to be up to date before merging.
-- Require conversation resolution before merging.
-- Require linear history and allow only squash merges.
-- Block force pushes and deletions.
+- Deletion and force pushes are blocked; the history must be linear.
+- Changes need a pull request. Only squash merges are allowed. Open review conversations must be resolved; an approval is dismissed when new commits are pushed.
+- No approving review is required. kontor has one maintainer, who cannot approve their own pull requests: a required approval would block every merge, or need an administrator bypass that the maintainer would tick on every pull request. Neither adds a review. The maintainer reviews every pull request instead (step 8 above). With a second maintainer, require one approval.
+- Required status checks, from GitHub Actions only, on a branch that is up to date with `main`: `pr-title`, `markdown-lint`, `e2e`, `build / package` and `conformance / check`. `docker / image` runs on every pull request but is not required. The names are the job names in `ci.yml`, `build.yml` and the baseline workflow; a pull request that renames one of these jobs must change the ruleset as well, or every pull request waits for the old name.
 
-**Tag ruleset for `v*`:** restrict tag creation to maintainers so that only approved releases are published.
+**Ruleset `release tags`** (`v*`): only administrators may create, move or delete a version tag.
 
 **Other settings:**
 
-- Enable private vulnerability reporting under *Security*.
-- Enable automatic deletion of head branches after merge.
-- Set the repository description, website, and topics.
+- Merge methods: squash only, with the pull request title as the commit title and the commit messages as the body. "Always suggest updating pull request branches" is on, so a branch that fell behind `main` can be updated from the pull request.
+- Head branches are deleted automatically after a merge.
+- Dependabot alerts and Dependabot security updates are on; `.github/dependabot.yml` adds the weekly version updates (npm, GitHub Actions, Docker).
+- Secret scanning with push protection and private vulnerability reporting (see [SECURITY.md](SECURITY.md)) are on.
+- The default `GITHUB_TOKEN` of workflows is read-only; jobs ask for more in their `permissions`.
+- The repository has a description and topics; there is no website.
 
 ## Questions
 

@@ -5,7 +5,7 @@ import type { AuditEntry, BackupSnapshot, CompanyFile, ContactFile, DocumentFile
 export interface FolderFile {
   path: string;
   size: number;
-  read: () => Promise<Uint8Array>;
+  read: () => Promise<Uint8Array<ArrayBuffer>>;
 }
 
 export interface BackupInfo {

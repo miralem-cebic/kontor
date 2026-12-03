@@ -494,22 +494,27 @@ export class FsRepository implements Repository {
     });
   }
 
-  /** Every file of the folder with its path and size, in path order; read on demand. Hidden files and the helper files of sync clients are left out. */
+  /**
+   * Every file of the folder with its path and size, in path order; read on demand. Hidden files and the helper files of
+   * sync clients are left out. The directories are listed first, then the files are opened in a pool, as when the
+   * collections load (#87, #92).
+   */
   listFolder() {
     return attempt(async () => {
-      const files: FolderFile[] = [];
+      const handles: [string, FileSystemFileHandle][] = [];
       const walk = async (dir: FileSystemDirectoryHandle, prefix: string): Promise<void> => {
         for await (const [name, h] of dir.entries()) {
           if (isHelperFile(name)) continue;
           const path = prefix === '' ? name : `${prefix}/${name}`;
           if (h.kind === 'directory') await walk(h as FileSystemDirectoryHandle, path);
-          else {
-            const file = await (h as FileSystemFileHandle).getFile();
-            files.push({ path, size: file.size, read: async () => new Uint8Array(await file.arrayBuffer()) });
-          }
+          else handles.push([path, h as FileSystemFileHandle]);
         }
       };
       await walk(this.root, '');
+      const files = await mapPool(handles, READ_CONCURRENCY, async ([path, handle]): Promise<FolderFile> => {
+        const file = await handle.getFile();
+        return { path, size: file.size, read: async () => new Uint8Array(await file.arrayBuffer()) };
+      });
       return files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
     });
   }

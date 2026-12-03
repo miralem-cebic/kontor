@@ -13,6 +13,9 @@ const MESSAGES_SRC = {
   'common.language': { de: 'Sprache', en: 'Language' },
   'common.newWindow': { de: '(öffnet in einem neuen Fenster)', en: '(opens in a new window)' },
 
+  'list.shown': { de: '{shown} von {total} angezeigt', en: '{shown} of {total} shown' },
+  'list.showMore': { de: 'Weitere {n} anzeigen', en: 'Show {n} more' },
+
   'disclaimer.text': {
     de: 'kontor ist eine Ausfüllhilfe. Berechnungen und Exporte sind Schätzungen und ersetzen keine Steuerberatung.',
     en: 'kontor helps you fill in forms. Calculations and exports are estimates and are no substitute for tax advice.',

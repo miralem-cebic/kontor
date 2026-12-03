@@ -1,6 +1,7 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useDeferredValue, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Row, SelectField, TextArea, TextField } from '../../components/Field';
 import { Icon } from '../../components/Icon';
+import { ShowMore, usePaged } from '../../components/Paging';
 import { ExportCsvButton } from '../export/ExportCsvButton';
 import type { ExpenseId } from '../../data/ids';
 import type { ExpenseFile } from '../../data/types';
@@ -69,10 +70,14 @@ function EditExisting({ id, onDone }: { id: ExpenseId; onDone: () => void }) {
 function ExpenseList({ onNew, onOpen }: { onNew: () => void; onOpen: (id: ExpenseId) => void }) {
   const all = useApp((s) => s.expenses);
   const [query, setQuery] = useState('');
+  // typing stays responsive: the list follows the search box when React has time for it (#89)
+  const search = useDeferredValue(query);
   const searchId = useId();
+  const table = useRef<HTMLTableElement>(null);
   const lang = currentLang();
   const active = useMemo(() => [...all.values()].filter((e) => !e.deletedAt).sort(byNewest), [all]);
-  const shown = active.filter((e) => expenseMatches(e, query));
+  const shown = useMemo(() => active.filter((e) => expenseMatches(e, search)), [active, search]);
+  const page = usePaged(shown, search);
 
   return (
     <div className="page wide">
@@ -100,40 +105,43 @@ function ExpenseList({ onNew, onOpen }: { onNew: () => void; onOpen: (id: Expens
               {t('expenses.noMatch')}
             </p>
           ) : (
-            <table className="table">
-              <caption className="visually-hidden">{t('expenses.count', { n: shown.length })}</caption>
-              <thead>
-                <tr>
-                  <th scope="col">{t('expenses.colDate')}</th>
-                  <th scope="col">{t('expenses.colSupplier')}</th>
-                  <th scope="col">{t('expenses.colCategory')}</th>
-                  <th scope="col" className="num">
-                    {t('expenses.colGross')}
-                  </th>
-                  <th scope="col" className="num">
-                    {t('expenses.colVat')}
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {shown.map((e) => (
-                  <tr key={e.id}>
-                    <td>{formatDate(e.date)}</td>
-                    <td>
-                      <button type="button" className="row-link" onClick={() => onOpen(e.id)}>
-                        <span>
-                          {e.supplier}
-                          {e.reference && <small>{e.reference}</small>}
-                        </span>
-                      </button>
-                    </td>
-                    <td>{e.category}</td>
-                    <td className="num">{formatCents(e.gross, lang)}</td>
-                    <td className="num">{e.taxTreatment === 'domestic' ? formatCents(expenseVat(e), lang) : '–'}</td>
+            <>
+              <table className="table" ref={table}>
+                <caption className="visually-hidden">{t('expenses.count', { n: shown.length })}</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">{t('expenses.colDate')}</th>
+                    <th scope="col">{t('expenses.colSupplier')}</th>
+                    <th scope="col">{t('expenses.colCategory')}</th>
+                    <th scope="col" className="num">
+                      {t('expenses.colGross')}
+                    </th>
+                    <th scope="col" className="num">
+                      {t('expenses.colVat')}
+                    </th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {page.rows.map((e) => (
+                    <tr key={e.id}>
+                      <td>{formatDate(e.date)}</td>
+                      <td>
+                        <button type="button" className="row-link" onClick={() => onOpen(e.id)}>
+                          <span>
+                            {e.supplier}
+                            {e.reference && <small>{e.reference}</small>}
+                          </span>
+                        </button>
+                      </td>
+                      <td>{e.category}</td>
+                      <td className="num">{formatCents(e.gross, lang)}</td>
+                      <td className="num">{e.taxTreatment === 'domestic' ? formatCents(expenseVat(e), lang) : '–'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <ShowMore table={table} shown={page.rows.length} total={shown.length} onMore={page.showMore} />
+            </>
           )}
         </>
       )}

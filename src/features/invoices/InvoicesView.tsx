@@ -1,8 +1,9 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useDeferredValue, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Choice, Row, SelectField, TextArea, TextField } from '../../components/Field';
 import { Icon } from '../../components/Icon';
 import { ExportCsvButton } from '../export/ExportCsvButton';
 import { JumpNav, type JumpSection } from '../../components/JumpNav';
+import { ShowMore, usePaged } from '../../components/Paging';
 import { isIsoDate, isoDateOf } from '../../domain/dates';
 import { taxParams } from '../../domain/tax/params';
 import { draftTotals, hasNegativeRate, type LineFieldPath } from '../../domain/document';
@@ -16,8 +17,6 @@ import {
   INVOICE_LIMITS,
   invoiceDraftFromCopy,
   invoiceDraftFromQuote,
-  invoiceMatches,
-  invoiceTotals,
   issueProblems,
   readInvoice,
   smallBusinessRefusalOf,
@@ -31,11 +30,11 @@ import {
   type ServicePeriod,
   type TaxTreatment,
 } from '../../domain/invoice';
-import { formatCents, type Cents } from '../../domain/money';
-import { isOverdue, paidAmount, paymentStateOf, type PaymentState } from '../../domain/payment';
+import { formatCents } from '../../domain/money';
 import type { DocumentId } from '../../data/ids';
-import { isInvoice, isQuote, type CompanyFile, type InvoiceFile, type PaymentFile, type QuoteFile } from '../../data/types';
+import { isInvoice, isQuote, type CompanyFile, type InvoiceFile, type QuoteFile } from '../../data/types';
 import { issueInvoice } from '../../app/issue';
+import { filterCounts, inFilter, invoiceRows, rowMatches, type PaymentStatus, type StatusFilter } from '../../app/invoiceList';
 import { companyTurnoverEntries } from '../../app/overview';
 import { currentLang, t, type MessageKey } from '../../i18n';
 import { accountDetail, accountName, fieldError, issueFailureText, issueProblemText, problemText, taxTreatmentHintText, taxTreatmentText } from '../../lib/labels';
@@ -52,7 +51,6 @@ import { LogoProblemNote } from '../company/LogoProblemNote';
 
 /** A new invoice starts empty, from a quote, or as a copy of an issued invoice */
 type Mode = { kind: 'list' } | { kind: 'new'; fromQuote: DocumentId | null; copyOf: DocumentId | null } | { kind: 'edit'; id: DocumentId };
-type StatusFilter = 'all' | 'drafts' | 'issued' | 'open' | 'overdue';
 
 const STATUS_FILTERS: { value: StatusFilter; label: MessageKey }[] = [
   { value: 'all', label: 'invoices.filterAll' },
@@ -61,18 +59,6 @@ const STATUS_FILTERS: { value: StatusFilter; label: MessageKey }[] = [
   { value: 'open', label: 'invoices.filterOpen' },
   { value: 'overdue', label: 'invoices.filterOverdue' },
 ];
-
-/** The payment state of an issued invoice and whether it is overdue; null for drafts and for cancellation invoices */
-interface PaymentStatus {
-  state: PaymentState;
-  overdue: boolean;
-}
-
-function paymentStatusOf(inv: InvoiceFile, gross: Cents, payments: readonly PaymentFile[], cancelled: boolean, today: string): PaymentStatus | null {
-  if (!inv.issued || inv.cancels) return null;
-  const paid = paidAmount(payments);
-  return { state: paymentStateOf({ gross, paid, cancelled }), overdue: isOverdue({ gross, paid, due: dueDate(inv), today, cancelled }) };
-}
 
 /** The badge of an issued invoice in the list: overdue, or what has been paid so far */
 function paymentBadge(status: PaymentStatus | null) {
@@ -142,41 +128,22 @@ function EditExisting({ id, onDone, onOpen, onCopy }: { id: DocumentId; onDone: 
 function InvoiceList({ onNew, onOpen }: { onNew: () => void; onOpen: (id: DocumentId) => void }) {
   const documents = useApp((s) => s.documents);
   const contacts = useApp((s) => s.contacts);
+  const payments = useApp((s) => s.payments);
   const smallBusiness = useSmallBusiness();
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState<StatusFilter>('all');
+  // typing stays responsive: the list follows the search box when React has time for it
+  const search = useDeferredValue(query);
   const searchId = useId();
-  const active = useMemo(() => [...documents.values()].filter(isInvoice).filter((d) => !d.deletedAt).sort(byInvoiceDate), [documents]);
-  const cancelled = useMemo(() => new Set(active.flatMap((inv) => (inv.cancels ? [inv.cancels.id] : []))), [active]);
-  // an issued invoice keeps the customer and the VAT scheme it was issued with
-  const customerName = (inv: InvoiceFile) => inv.issued?.snapshot.customer.name ?? contacts.get(inv.customerId)?.name ?? '';
-  const gross = (inv: InvoiceFile) => invoiceTotals(inv, inv.issued ? inv.issued.snapshot.company.tax.vat.kind === 'smallBusiness' : smallBusiness).gross;
-  const payments = useApp((s) => s.payments);
+  const table = useRef<HTMLTableElement>(null);
   const today = isoDateOf(new Date());
-  const paymentsByInvoice = useMemo(() => {
-    const groups = new Map<string, PaymentFile[]>();
-    for (const p of payments.values()) groups.set(p.invoiceId, [...(groups.get(p.invoiceId) ?? []), p]);
-    return groups;
-  }, [payments]);
-  const statusOf = (inv: InvoiceFile) => paymentStatusOf(inv, gross(inv), paymentsByInvoice.get(inv.id) ?? [], cancelled.has(inv.id), today);
-  const inFilter = (inv: InvoiceFile, f: StatusFilter): boolean => {
-    switch (f) {
-      case 'all':
-        return true;
-      case 'drafts':
-        return !inv.issued;
-      case 'issued':
-        return inv.issued !== null;
-      case 'open': {
-        const status = statusOf(inv);
-        return status !== null && (status.state === 'open' || status.state === 'partlyPaid');
-      }
-      case 'overdue':
-        return statusOf(inv)?.overdue === true;
-    }
-  };
-  const matching = active.filter((inv) => invoiceMatches(inv, customerName(inv), query) || (inv.issued?.number.toLowerCase().includes(query.trim().toLowerCase()) ?? false));
-  const shown = matching.filter((inv) => inFilter(inv, status));
+  const active = useMemo(() => [...documents.values()].filter(isInvoice).filter((d) => !d.deletedAt).sort(byInvoiceDate), [documents]);
+  // the gross amount and payment status of every invoice, once, not for every filter on every keystroke (#89)
+  const rows = useMemo(() => invoiceRows(active, contacts, payments, smallBusiness, today), [active, contacts, payments, smallBusiness, today]);
+  const matching = useMemo(() => rows.filter((r) => rowMatches(r, search)), [rows, search]);
+  const counts = useMemo(() => filterCounts(matching), [matching]);
+  const shown = useMemo(() => matching.filter((r) => inFilter(r, status)), [matching, status]);
+  const page = usePaged(shown, `${search}\u0000${status}`);
   const lang = currentLang();
 
   return (
@@ -205,7 +172,7 @@ function InvoiceList({ onNew, onOpen }: { onNew: () => void; onOpen: (id: Docume
             <div className="seg" role="group" aria-label={t('invoices.filter')}>
               {STATUS_FILTERS.map((f) => (
                 <button key={f.value} type="button" className={status === f.value ? 'on' : ''} aria-pressed={status === f.value} onClick={() => setStatus(f.value)}>
-                  {t(f.label)} <span className="seg-n">{matching.filter((inv) => inFilter(inv, f.value)).length}</span>
+                  {t(f.label)} <span className="seg-n">{counts[f.value]}</span>
                 </button>
               ))}
             </div>
@@ -215,42 +182,45 @@ function InvoiceList({ onNew, onOpen }: { onNew: () => void; onOpen: (id: Docume
               {t('invoices.noMatch')}
             </p>
           ) : (
-            <table className="table">
-              <caption className="visually-hidden">{t('invoices.count', { n: shown.length })}</caption>
-              <thead>
-                <tr>
-                  <th scope="col">{t('invoices.colNumber')}</th>
-                  <th scope="col">{t('documents.colDate')}</th>
-                  <th scope="col">{t('documents.colCustomer')}</th>
-                  <th scope="col">{t('documents.colSubject')}</th>
-                  <th scope="col">{t('invoices.colDue')}</th>
-                  <th scope="col" className="num">
-                    {t('documents.colTotal')}
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {shown.map((inv) => (
-                  <tr key={inv.id}>
-                    <td>
-                      {inv.issued ? inv.issued.number : <span className="badge muted-badge">{t('invoices.draft')}</span>}
-                      {inv.cancels && <span className="badge muted-badge list-badge">{t('invoices.cancellationShort')}</span>}
-                      {cancelled.has(inv.id) && <span className="badge muted-badge list-badge">{t('invoices.cancelled')}</span>}
-                      {paymentBadge(statusOf(inv))}
-                    </td>
-                    <td>{formatDate(inv.date)}</td>
-                    <td>
-                      <button type="button" className="row-link" onClick={() => onOpen(inv.id)}>
-                        <span>{customerName(inv)}</span>
-                      </button>
-                    </td>
-                    <td>{inv.subject || <span className="muted">{t('documents.noSubject')}</span>}</td>
-                    <td>{inv.cancels || cancelled.has(inv.id) ? <span className="muted">–</span> : formatDate(dueDate(inv))}</td>
-                    <td className="num">{formatCents(gross(inv), lang)}</td>
+            <>
+              <table className="table" ref={table}>
+                <caption className="visually-hidden">{t('invoices.count', { n: shown.length })}</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">{t('invoices.colNumber')}</th>
+                    <th scope="col">{t('documents.colDate')}</th>
+                    <th scope="col">{t('documents.colCustomer')}</th>
+                    <th scope="col">{t('documents.colSubject')}</th>
+                    <th scope="col">{t('invoices.colDue')}</th>
+                    <th scope="col" className="num">
+                      {t('documents.colTotal')}
+                    </th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {page.rows.map(({ invoice: inv, customerName, gross, cancelled, status: payment }) => (
+                    <tr key={inv.id}>
+                      <td>
+                        {inv.issued ? inv.issued.number : <span className="badge muted-badge">{t('invoices.draft')}</span>}
+                        {inv.cancels && <span className="badge muted-badge list-badge">{t('invoices.cancellationShort')}</span>}
+                        {cancelled && <span className="badge muted-badge list-badge">{t('invoices.cancelled')}</span>}
+                        {paymentBadge(payment)}
+                      </td>
+                      <td>{formatDate(inv.date)}</td>
+                      <td>
+                        <button type="button" className="row-link" onClick={() => onOpen(inv.id)}>
+                          <span>{customerName}</span>
+                        </button>
+                      </td>
+                      <td>{inv.subject || <span className="muted">{t('documents.noSubject')}</span>}</td>
+                      <td>{inv.cancels || cancelled ? <span className="muted">–</span> : formatDate(dueDate(inv))}</td>
+                      <td className="num">{formatCents(gross, lang)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <ShowMore table={table} shown={page.rows.length} total={shown.length} onMore={page.showMore} />
+            </>
           )}
         </>
       )}

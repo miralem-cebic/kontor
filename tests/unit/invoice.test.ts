@@ -42,9 +42,14 @@ describe('readInvoice', () => {
     expect(r.ok && r.value).toEqual({
       customerId: 'c1',
       accountId: 'account-1',
+      organiserId: null,
       content: {
         date: '2026-10-31',
         service: { kind: 'date', date: '2026-10-31' },
+        serviceTime: null,
+        serviceLocation: '',
+        ticketNumber: '',
+        participant: '',
         paymentTermDays: 14,
         taxTreatment: 'standard',
         orderReference: 'PO-1',
@@ -71,6 +76,43 @@ describe('readInvoice', () => {
     // the date of service of the other kind is not checked
     const r = readInvoice(draft({ serviceKind: 'period', serviceDate: 'x', serviceStart: '2026-10-01', serviceEnd: '2026-10-31' }), 'de', false);
     expect(r.ok && r.value.content.service).toEqual({ kind: 'period', start: '2026-10-01', end: '2026-10-31' });
+  });
+
+  it('reads the time and the place of the service, the ticket and the participant of an event (F32)', () => {
+    const r = readInvoice(draft({ serviceStartTime: '09:00', serviceEndTime: '16:00', serviceLocation: ' Wertheim ', ticketNumber: ' T-4711 ', participant: ' Max Muster ' }), 'de', false);
+    expect(r.ok && r.value.content).toMatchObject({ serviceTime: { start: '09:00', end: '16:00' }, serviceLocation: 'Wertheim', ticketNumber: 'T-4711', participant: 'Max Muster' });
+    const startOnly = readInvoice(draft({ serviceStartTime: '19:30' }), 'de', false);
+    expect(startOnly.ok && startOnly.value.content.serviceTime).toEqual({ start: '19:30', end: '' });
+    // a service without a time has none, as before
+    const none = readInvoice(draft(), 'de', false);
+    expect(none.ok && none.value.content.serviceTime).toBeNull();
+  });
+
+  it('checks the times: an end needs a start, and on one day the end comes after the start', () => {
+    expect(problems(readInvoice(draft({ serviceEndTime: '16:00' }), 'de', false))).toEqual(['serviceStartTime:required']);
+    expect(problems(readInvoice(draft({ serviceStartTime: '25:00', serviceEndTime: '9' }), 'de', false))).toEqual(['serviceStartTime:time', 'serviceEndTime:time']);
+    expect(problems(readInvoice(draft({ serviceStartTime: '16:00', serviceEndTime: '09:00' }), 'de', false))).toEqual(['serviceEndTime:timeEnd']);
+    expect(problems(readInvoice(draft({ serviceStartTime: '09:00', serviceEndTime: '09:00' }), 'de', false))).toEqual(['serviceEndTime:timeEnd']);
+    const period = (serviceStart: string, serviceEnd: string) =>
+      problems(readInvoice(draft({ serviceKind: 'period', serviceStart, serviceEnd, serviceStartTime: '16:00', serviceEndTime: '09:00' }), 'de', false));
+    // over several days the end time is on the last day, so it may be earlier in the day than the start
+    expect(period('2026-11-26', '2026-11-27')).toEqual([]);
+    expect(period('2026-11-26', '2026-11-26')).toEqual(['serviceEndTime:timeEnd']);
+  });
+
+  it('limits the place, the ticket number and the participant', () => {
+    expect(problems(readInvoice(draft({ serviceLocation: 'x'.repeat(201), ticketNumber: 'x'.repeat(61), participant: 'x'.repeat(201) }), 'de', false))).toEqual([
+      'serviceLocation:tooLong',
+      'ticketNumber:tooLong',
+      'participant:tooLong',
+    ]);
+  });
+
+  it('an organiser is optional: the chosen contact, or none (F33)', () => {
+    const r = readInvoice(draft({ organiserId: 'o1' }), 'de', false);
+    expect(r.ok && r.value.organiserId).toBe('o1');
+    const none = readInvoice(draft({ organiserId: '' }), 'de', false);
+    expect(none.ok && none.value.organiserId).toBeNull();
   });
 
   it('checks the payment term, the order number and the Leitweg-ID', () => {
@@ -169,6 +211,12 @@ describe('draft ↔ invoice', () => {
     fc.constant({ kind: 'date' as const, date: '2026-10-15' }),
     fc.constant({ kind: 'period' as const, start: '2026-10-01', end: '2026-10-31' }),
   );
+  const arbEvent = fc.record({
+    serviceTime: fc.constantFrom(null, { start: '09:00', end: '' }, { start: '09:00', end: '16:00' }),
+    serviceLocation: fc.constantFrom('', 'Wertheim'),
+    ticketNumber: fc.constantFrom('', 'T-4711'),
+    participant: fc.constantFrom('', 'Max Muster'),
+  });
 
   it('an invoice survives the round trip through the draft, in both languages', () =>
     fc.assert(
@@ -178,11 +226,13 @@ describe('draft ↔ invoice', () => {
         fc.constantFrom(...TAX_TREATMENTS),
         fc.integer({ min: 0, max: 365 }),
         fc.constantFrom('de' as const, 'en' as const),
-        (lines, service, taxTreatment, paymentTermDays, locale) => {
-          const inv = sampleInvoice({ lines, service, taxTreatment, paymentTermDays });
-          const r = readInvoice(draftFromInvoice('c1', 'a1', inv, locale, key), locale, false);
+        arbEvent,
+        fc.constantFrom(null, 'o1'),
+        (lines, service, taxTreatment, paymentTermDays, locale, event, organiser) => {
+          const inv = sampleInvoice({ lines, service, taxTreatment, paymentTermDays, ...event });
+          const r = readInvoice(draftFromInvoice({ customerId: 'c1', accountId: 'a1', organiserId: organiser }, inv, locale, key), locale, false);
           if (hasNegativeRate(invoiceTotals(inv, false))) return problems(r).join() === 'lines:negativeTotal';
-          return r.ok && r.value.customerId === 'c1' && r.value.accountId === 'a1' && JSON.stringify(r.value.content) === JSON.stringify(inv);
+          return r.ok && r.value.customerId === 'c1' && r.value.accountId === 'a1' && r.value.organiserId === organiser && JSON.stringify(r.value.content) === JSON.stringify(inv);
         },
       ),
       fcParams,
@@ -194,6 +244,11 @@ describe('cancellation', () => {
     const original = sampleInvoice({ introText: 'Hallo', paymentTermDays: 14 });
     const c = cancellationContent(original, '2026-11-05');
     expect(c).toEqual({ ...original, date: '2026-11-05', paymentTermDays: 0, introText: '', closingText: '', lines: original.lines.map((l) => ({ ...l, quantity: -l.quantity })) });
+  });
+
+  it('keeps the time and the place of the service, the ticket and the participant (F32)', () => {
+    const event = { serviceTime: { start: '09:00', end: '16:00' }, serviceLocation: 'Wertheim', ticketNumber: 'T-4711', participant: 'Max Muster' };
+    expect(cancellationContent(sampleInvoice(event), '2026-11-05')).toMatchObject(event);
   });
 
   it('is never dated before the invoice it cancels', () => {
@@ -219,9 +274,10 @@ describe('cancellation', () => {
 
   it('a copy of an invoice is a new draft of today with its content', () => {
     const original = sampleInvoice();
-    const copy = invoiceDraftFromCopy('c1', 'a1', original, '2026-11-05', 'de', key);
-    expect(copy).toEqual({ ...draftFromInvoice('c1', 'a1', original, 'de', key), date: '2026-11-05', lines: copy.lines });
-    expect(readInvoice(copy, 'de', false)).toEqual({ ok: true, value: { customerId: 'c1', accountId: 'a1', content: { ...original, date: '2026-11-05' } } });
+    const parties = { customerId: 'c1', accountId: 'a1', organiserId: 'o1' };
+    const copy = invoiceDraftFromCopy(parties, original, '2026-11-05', 'de', key);
+    expect(copy).toEqual({ ...draftFromInvoice(parties, original, 'de', key), date: '2026-11-05', lines: copy.lines });
+    expect(readInvoice(copy, 'de', false)).toEqual({ ok: true, value: { ...parties, content: { ...original, date: '2026-11-05' } } });
   });
 });
 
@@ -233,6 +289,7 @@ describe('issueProblems', () => {
     customer: sampleContact(),
     ownVatId: 'DE136695976',
     accountActive: true,
+    organiserActive: true,
     smallBusinessRefusal: null,
     ...over,
   });
@@ -250,6 +307,11 @@ describe('issueProblems', () => {
 
   it('needs a customer, a line and an active account', () => {
     expect(issueProblems(facts({ customer: null, lineCount: 0, accountActive: false }))).toEqual(['noCustomer', 'noLines', 'accountRemoved']);
+  });
+
+  it('an organiser that was deleted keeps the invoice from being issued; none is fine (F33)', () => {
+    expect(issueProblems(facts({ organiserActive: false }))).toEqual(['organiserRemoved']);
+    expect(issueProblems(facts({ organiserActive: false, accountActive: false }))).toEqual(['accountRemoved', 'organiserRemoved']);
   });
 
   it('needs the address of the customer, except for a small amount invoice up to 250 € gross', () => {
@@ -285,6 +347,12 @@ describe('lists', () => {
     expect(invoiceMatches(sampleInvoice(), 'Kunde GmbH', 'kunde')).toBe(true);
     expect(invoiceMatches(sampleInvoice(), 'Kunde GmbH', 'relaunch')).toBe(true);
     expect(invoiceMatches(sampleInvoice(), 'Kunde GmbH', 'Logo')).toBe(false);
+  });
+
+  it('searches the participant and the ticket number of an event (F32)', () => {
+    const inv = sampleInvoice({ participant: 'Max Muster', ticketNumber: 'T-4711' });
+    expect(invoiceMatches(inv, 'Kunde GmbH', 'max')).toBe(true);
+    expect(invoiceMatches(inv, 'Kunde GmbH', 't-4711')).toBe(true);
   });
 
   it('newest first', () => {

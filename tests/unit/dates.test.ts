@@ -1,6 +1,6 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { addDays, daysBetween, isIsoDate, isoDateOf, toLocalDate } from '../../src/domain/dates';
+import { addDays, daysBetween, isIsoDate, isoDateOf, isTimeOfDay, toLocalDate } from '../../src/domain/dates';
 import { fcParams } from './fixtures';
 
 describe('ISO dates', () => {
@@ -28,6 +28,11 @@ describe('ISO dates', () => {
     expect(isoDateOf(toLocalDate('2026-10-22'))).toBe('2026-10-22');
     expect(isoDateOf(new Date(2026, 0, 5, 23, 59))).toBe('2026-01-05');
   });
+});
+
+describe('times of day (F32)', () => {
+  it.each(['00:00', '09:00', '19:30', '23:59'])('accepts %s', (t) => expect(isTimeOfDay(t)).toBe(true));
+  it.each(['24:00', '9:00', '09:60', '09:00:00', '0900', ' 09:00', ''])('rejects %j', (t) => expect(isTimeOfDay(t)).toBe(false));
 });
 
 describe('days between dates', () => {

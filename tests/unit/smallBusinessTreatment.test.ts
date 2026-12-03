@@ -33,7 +33,7 @@ describe('a small business and the tax treatment of an invoice', () => {
   });
 
   it('it needs the address of the customer, like any service not taxable in Germany', () => {
-    const facts = { lineCount: 1, gross: cents(10_000), taxTreatment: 'notTaxable' as const, customer: { address: null, vatId: '' }, ownVatId: '', accountActive: true, smallBusinessRefusal: null };
+    const facts = { lineCount: 1, gross: cents(10_000), taxTreatment: 'notTaxable' as const, customer: { address: null, vatId: '' }, ownVatId: '', accountActive: true, organiserActive: true, smallBusinessRefusal: null };
     expect(issueProblems(facts)).toEqual(['customerAddress']);
   });
 
@@ -69,7 +69,7 @@ describe('a small business never shows a tax rate, also on a small amount invoic
 
   it('the PDF shows no rate in a line and no VAT in the totals, only the note of § 19', () => {
     const doc = makeInvoice(customer.id, account.id, content, null);
-    const c = documentContent({ company: small, document: doc, customer, account, lang: 'de', number: null });
+    const c = documentContent({ company: small, document: doc, customer, account, organiser: null, lang: 'de', number: null });
     expect(c.table.showRate).toBe(false);
     expect(c.table.rows.map((r) => r.rate)).toEqual(['', '']);
     expect(c.totals).toEqual([{ label: 'Gesamtbetrag', value: '140,00\u00a0€', grand: true }]);
@@ -77,7 +77,7 @@ describe('a small business never shows a tax rate, also on a small amount invoic
   });
 
   it('it can be issued as a small amount invoice without an address, and the check does not ask for a rate', () => {
-    const facts = { lineCount: 2, gross: invoiceTotals(content, true).gross, taxTreatment: 'standard' as const, customer: { address: null, vatId: '' }, ownVatId: '', accountActive: true, smallBusinessRefusal: null };
+    const facts = { lineCount: 2, gross: invoiceTotals(content, true).gross, taxTreatment: 'standard' as const, customer: { address: null, vatId: '' }, ownVatId: '', accountActive: true, organiserActive: true, smallBusinessRefusal: null };
     expect(issueProblems(facts)).toEqual([]);
   });
 });

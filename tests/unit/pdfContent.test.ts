@@ -13,7 +13,7 @@ const inAustria = makeContact(sampleContact({ nameLine2: '', contactPerson: '', 
 const invoice = (over: Parameters<typeof sampleInvoice>[0] = {}, who = customer) => makeInvoice(who.id, account.id, sampleInvoice(over), null);
 /** Amounts and rates come with a no-break space before "€" and "%"; the tests read them as plain spaces */
 const documentContent = (s: PdfSource): DocumentContent => JSON.parse(JSON.stringify(contentOf(s)).replace(/\u00a0/g, ' ')) as DocumentContent;
-const src = (over: Partial<PdfSource>): PdfSource => ({ company, document: invoice(), customer, account, lang: 'de', number: null, ...over });
+const src = (over: Partial<PdfSource>): PdfSource => ({ company, document: invoice(), customer, account, organiser: null, lang: 'de', number: null, ...over });
 
 describe('the content of an invoice', () => {
   const c = documentContent(src({}));
@@ -154,7 +154,7 @@ describe('the email and phone of the customer (F31)', () => {
   });
 
   it('are in the information block of a quote and of a cancellation', () => {
-    const quote = documentContent({ company, document: makeQuote(withPhone.id, sampleQuote()), customer: withPhone, account, lang: 'de', number: 'AN-2026-0001' });
+    const quote = documentContent({ company, document: makeQuote(withPhone.id, sampleQuote()), customer: withPhone, account, organiser: null, lang: 'de', number: 'AN-2026-0001' });
     expect(rows(quote)).toEqual(expect.arrayContaining(['Ihre E-Mail: einkauf@kunde.example', 'Ihr Telefon: +49 30 123456']));
     const original = { ...invoice({}, withPhone), issued: sampleIssued('RE-2026-0001') };
     const cancellation = documentContent(src({ document: makeCancellation(original, '2026-11-05', newDocumentId()), customer: withPhone, number: 'RE-2026-0002' }));
@@ -164,6 +164,85 @@ describe('the email and phone of the customer (F31)', () => {
   it('are labelled in the language of the document', () => {
     const c = documentContent(src({ document: invoice({}, withPhone), customer: withPhone, lang: 'en' }));
     expect(rows(c)).toEqual(expect.arrayContaining(['Your email: einkauf@kunde.example', 'Your phone: +49 30 123456']));
+  });
+});
+
+describe('the time and place of the service, the ticket and the participant (F32)', () => {
+  const rows = (c: DocumentContent) => c.info.map((r) => `${r.label}: ${r.value}`);
+  const event = { serviceLocation: 'Wertheim', ticketNumber: 'T-4711', participant: 'Max Muster' };
+  const oneDay = { kind: 'date' as const, date: '2026-11-26' };
+  const twoDays = { kind: 'period' as const, start: '2026-11-26', end: '2026-11-27' };
+
+  it('are in the information block below the date of the service, before the due date', () => {
+    const c = documentContent(src({ document: invoice({ service: twoDays, serviceTime: { start: '09:00', end: '16:00' }, ...event }) }));
+    expect(rows(c).slice(2, 7)).toEqual([
+      'Leistungszeitraum: 26.11.2026, 09:00 Uhr – 27.11.2026, 16:00 Uhr',
+      'Ort: Wertheim',
+      'Ticket-Nr.: T-4711',
+      'Teilnehmer: Max Muster',
+      'Fällig am: 14.11.2026',
+    ]);
+  });
+
+  it('a time on one day, a start time only, or no time', () => {
+    const service = (over: Parameters<typeof sampleInvoice>[0]) => rows(documentContent(src({ document: invoice(over) })))[2];
+    expect(service({ service: oneDay, serviceTime: { start: '09:00', end: '16:00' } })).toBe('Leistungsdatum: 26.11.2026, 09:00–16:00 Uhr');
+    expect(service({ service: oneDay, serviceTime: { start: '19:30', end: '' } })).toBe('Leistungsdatum: 26.11.2026, 19:30 Uhr');
+    expect(service({ service: twoDays, serviceTime: { start: '09:00', end: '' } })).toBe('Leistungszeitraum: 26.11.2026, 09:00 Uhr – 27.11.2026');
+    expect(service({ service: oneDay })).toBe('Leistungsdatum: 26.11.2026');
+  });
+
+  it('print nothing when they are empty', () => {
+    expect(rows(documentContent(src({}))).join()).not.toMatch(/Ort|Ticket|Teilnehmer/);
+  });
+
+  it('are labelled in the language of the document', () => {
+    const c = documentContent(src({ lang: 'en', document: invoice({ service: oneDay, serviceTime: { start: '09:00', end: '16:00' }, ...event }) }));
+    expect(rows(c).slice(2, 6)).toEqual(['Date of service: 26/11/2026, 09:00–16:00', 'Place: Wertheim', 'Ticket no.: T-4711', 'Participant: Max Muster']);
+    const period = documentContent(src({ lang: 'en', document: invoice({ service: twoDays, serviceTime: { start: '09:00', end: '16:00' } }) }));
+    expect(rows(period)[2]).toBe('Period of service: 26/11/2026, 09:00 – 27/11/2026, 16:00');
+  });
+
+  it('a cancellation repeats them, as it names the same service', () => {
+    const original = { ...invoice({ service: oneDay, serviceTime: { start: '09:00', end: '16:00' }, ...event }), issued: sampleIssued('RE-2026-0001') };
+    const c = documentContent(src({ document: makeCancellation(original, '2026-11-30', newDocumentId()), number: 'RE-2026-0002' }));
+    expect(rows(c)).toEqual(expect.arrayContaining(['Leistungsdatum: 26.11.2026, 09:00–16:00 Uhr', 'Ort: Wertheim', 'Ticket-Nr.: T-4711', 'Teilnehmer: Max Muster']));
+  });
+});
+
+describe('the organiser of an invoice issued on behalf of another party (F33)', () => {
+  const organiser = sampleContact({
+    name: 'Event GmbH',
+    nameLine2: 'Veranstaltungen',
+    contactPerson: 'Eva Event',
+    address: { street: 'Am Markt 1', postalCode: '97877', city: 'Wertheim', country: 'DE' },
+    vatId: 'DE123456789',
+  });
+
+  it('is a block of its own with the name, the address and the VAT ID, not the contact person', () => {
+    expect(documentContent(src({ organiser })).organiser).toEqual({
+      heading: 'Veranstalter',
+      lines: ['Event GmbH', 'Veranstaltungen', 'Am Markt 1', '97877 Wertheim', 'USt-IdNr. DE123456789'],
+    });
+  });
+
+  it('abroad with the country, without a VAT ID or an address when the contact has none, and in English', () => {
+    const inAustria = { ...organiser, nameLine2: '', address: { street: 'Ring 1', postalCode: '1010', city: 'Wien', country: 'AT' }, vatId: 'ATU12345678' };
+    expect(documentContent(src({ organiser: inAustria, lang: 'en' })).organiser).toEqual({ heading: 'Organiser', lines: ['Event GmbH', 'Ring 1', '1010 Wien', 'AUSTRIA', 'VAT ID ATU12345678'] });
+    expect(documentContent(src({ organiser: { ...organiser, nameLine2: '', address: null, vatId: '' } })).organiser?.lines).toEqual(['Event GmbH']);
+  });
+
+  it('changes neither the totals, the VAT note, the payment request nor the issuer', () => {
+    const without = documentContent(src({}));
+    const withOrganiser = documentContent(src({ organiser }));
+    expect(without.organiser).toBeNull();
+    expect({ ...withOrganiser, organiser: null }).toEqual(without);
+    const small = documentContent(src({ company: sampleCompany({ tax: { ...company.tax, vat: { kind: 'smallBusiness' } } }), organiser }));
+    expect(small.notes[0]).toBe(documentContent(src({ company: sampleCompany({ tax: { ...company.tax, vat: { kind: 'smallBusiness' } } }) })).notes[0]);
+  });
+
+  it('a quote has none', () => {
+    expect(documentContent(src({ document: makeQuote(customer.id, sampleQuote()), organiser })).organiser).toBeNull();
   });
 });
 
@@ -205,7 +284,7 @@ describe('the content of a quote', () => {
   it('a small business: no VAT, the note on § 19 UStG and the validity', () => {
     const small = sampleCompany({ tax: { taxNumber: '12/345/67890', vatId: '', vat: { kind: 'smallBusiness' }, business: { kind: 'freelance' } } });
     const quote = makeQuote(customer.id, sampleQuote());
-    const c = documentContent({ company: small, document: quote, customer, account: small.bank.accounts[0] ?? null, lang: 'de', number: null });
+    const c = documentContent({ company: small, document: quote, customer, account: small.bank.accounts[0] ?? null, organiser: null, lang: 'de', number: null });
     expect(c.title).toBe('Angebotsentwurf');
     expect(c.info.map((r) => r.label)).toEqual(['Angebotsnummer', 'Angebotsdatum', 'Gültig bis', 'Kundennummer', 'Ihre E-Mail']);
     expect(c.totals).toEqual([{ label: 'Gesamtbetrag', value: '1.362,50 €', grand: true }]);
@@ -215,18 +294,18 @@ describe('the content of a quote', () => {
 
   it('a finalized quote has its number and no draft marks', () => {
     const quote = makeQuote(customer.id, sampleQuote());
-    const c = documentContent({ company, document: quote, customer, account, lang: 'de', number: 'AN-2026-0001' });
+    const c = documentContent({ company, document: quote, customer, account, organiser: null, lang: 'de', number: 'AN-2026-0001' });
     expect(c.watermark).toBeNull();
     expect(c.title).toBe('Angebot');
     expect(c.info[0]).toEqual({ label: 'Angebotsnummer', value: 'AN-2026-0001' });
     expect(c.runningHead).toBe('Angebot · Kunde GmbH');
     expect(c.meta).toMatchObject({ title: 'Angebot – AN-2026-0001 – Kunde GmbH – 22.10.2026', fileName: 'Angebot_AN-2026-0001_Kunde-GmbH.pdf' });
-    expect(documentContent({ company, document: quote, customer, account, lang: 'en', number: 'AN-2026-0001' }).title).toBe('Quote');
+    expect(documentContent({ company, document: quote, customer, account, organiser: null, lang: 'en', number: 'AN-2026-0001' }).title).toBe('Quote');
   });
 
   it('a new version names the quote it replaces', () => {
     const version = makeQuote(customer.id, sampleQuote(), { id: newDocumentId(), number: 'AN-2026-0001', date: '2026-10-22', firstNumber: 'AN-2026-0001', version: 2 });
-    const c = documentContent({ company, document: version, customer, account, lang: 'de', number: 'AN-2026-0001-2' });
+    const c = documentContent({ company, document: version, customer, account, organiser: null, lang: 'de', number: 'AN-2026-0001-2' });
     expect(c.info[0]).toEqual({ label: 'Angebotsnummer', value: 'AN-2026-0001-2' });
     expect(c.notes).toEqual(['Dieses Angebot ersetzt unser Angebot AN-2026-0001 vom 22.10.2026.', 'Dieses Angebot ist gültig bis zum 21.11.2026.']);
   });

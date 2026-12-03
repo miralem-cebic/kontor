@@ -424,7 +424,12 @@ const counterKey: Check<string> = (v, path) => (typeof v === 'string' && /^(\d{4
 const counter = int(1, 999_999_999);
 const sha256: Check<string> = (v, path) => (typeof v === 'string' && SHA256.test(v) ? v : fail(path, `expected a SHA-256 hex digest, got ${describe(v)}`));
 
-const snapshot = objectOf<IssueSnapshot>({ company: objectOf(companyProfileShape), customer: objectOf(contactProfileShape), account: accountDetails });
+const snapshot = objectOf<IssueSnapshot>({
+  company: objectOf(companyProfileShape),
+  customer: objectOf(contactProfileShape),
+  account: accountDetails,
+  organiser: nullable(objectOf(contactProfileShape)),
+});
 
 /** The PDF of an issued invoice or a finalized quote is named after its number, so a file name from another device cannot point elsewhere */
 const issued: Check<IssuedInfo> = (v, path) => {
@@ -474,6 +479,7 @@ const invoiceFields = objectOf<InvoiceFile>({
   kind: exactly('invoice'),
   customerId: contactId,
   accountId,
+  organiserId: nullable(contactId),
   quoteId: nullable(documentId),
   date: isoDate,
   service,

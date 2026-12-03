@@ -229,6 +229,7 @@ const ISSUE_PROBLEM_KEY: Record<IssueProblem, MessageKey> = {
   customerVatId: 'issue.customerVatId',
   ownVatId: 'issue.ownVatId',
   accountRemoved: 'issue.accountRemoved',
+  organiserRemoved: 'issue.organiserRemoved',
   smallBusinessLimit: 'smallBusiness.issueLimit',
   smallBusinessPreviousYear: 'smallBusiness.issuePreviousYear',
 };

@@ -42,6 +42,7 @@ describe('readInvoice', () => {
     expect(r.ok && r.value).toEqual({
       customerId: 'c1',
       accountId: 'account-1',
+      organiserId: null,
       content: {
         date: '2026-10-31',
         service: { kind: 'date', date: '2026-10-31' },
@@ -105,6 +106,13 @@ describe('readInvoice', () => {
       'ticketNumber:tooLong',
       'participant:tooLong',
     ]);
+  });
+
+  it('an organiser is optional: the chosen contact, or none (F33)', () => {
+    const r = readInvoice(draft({ organiserId: 'o1' }), 'de', false);
+    expect(r.ok && r.value.organiserId).toBe('o1');
+    const none = readInvoice(draft({ organiserId: '' }), 'de', false);
+    expect(none.ok && none.value.organiserId).toBeNull();
   });
 
   it('checks the payment term, the order number and the Leitweg-ID', () => {
@@ -219,11 +227,12 @@ describe('draft ↔ invoice', () => {
         fc.integer({ min: 0, max: 365 }),
         fc.constantFrom('de' as const, 'en' as const),
         arbEvent,
-        (lines, service, taxTreatment, paymentTermDays, locale, event) => {
+        fc.constantFrom(null, 'o1'),
+        (lines, service, taxTreatment, paymentTermDays, locale, event, organiser) => {
           const inv = sampleInvoice({ lines, service, taxTreatment, paymentTermDays, ...event });
-          const r = readInvoice(draftFromInvoice('c1', 'a1', inv, locale, key), locale, false);
+          const r = readInvoice(draftFromInvoice({ customerId: 'c1', accountId: 'a1', organiserId: organiser }, inv, locale, key), locale, false);
           if (hasNegativeRate(invoiceTotals(inv, false))) return problems(r).join() === 'lines:negativeTotal';
-          return r.ok && r.value.customerId === 'c1' && r.value.accountId === 'a1' && JSON.stringify(r.value.content) === JSON.stringify(inv);
+          return r.ok && r.value.customerId === 'c1' && r.value.accountId === 'a1' && r.value.organiserId === organiser && JSON.stringify(r.value.content) === JSON.stringify(inv);
         },
       ),
       fcParams,
@@ -265,9 +274,10 @@ describe('cancellation', () => {
 
   it('a copy of an invoice is a new draft of today with its content', () => {
     const original = sampleInvoice();
-    const copy = invoiceDraftFromCopy('c1', 'a1', original, '2026-11-05', 'de', key);
-    expect(copy).toEqual({ ...draftFromInvoice('c1', 'a1', original, 'de', key), date: '2026-11-05', lines: copy.lines });
-    expect(readInvoice(copy, 'de', false)).toEqual({ ok: true, value: { customerId: 'c1', accountId: 'a1', content: { ...original, date: '2026-11-05' } } });
+    const parties = { customerId: 'c1', accountId: 'a1', organiserId: 'o1' };
+    const copy = invoiceDraftFromCopy(parties, original, '2026-11-05', 'de', key);
+    expect(copy).toEqual({ ...draftFromInvoice(parties, original, 'de', key), date: '2026-11-05', lines: copy.lines });
+    expect(readInvoice(copy, 'de', false)).toEqual({ ok: true, value: { ...parties, content: { ...original, date: '2026-11-05' } } });
   });
 });
 
@@ -279,6 +289,7 @@ describe('issueProblems', () => {
     customer: sampleContact(),
     ownVatId: 'DE136695976',
     accountActive: true,
+    organiserActive: true,
     smallBusinessRefusal: null,
     ...over,
   });
@@ -296,6 +307,11 @@ describe('issueProblems', () => {
 
   it('needs a customer, a line and an active account', () => {
     expect(issueProblems(facts({ customer: null, lineCount: 0, accountActive: false }))).toEqual(['noCustomer', 'noLines', 'accountRemoved']);
+  });
+
+  it('an organiser that was deleted keeps the invoice from being issued; none is fine (F33)', () => {
+    expect(issueProblems(facts({ organiserActive: false }))).toEqual(['organiserRemoved']);
+    expect(issueProblems(facts({ organiserActive: false, accountActive: false }))).toEqual(['accountRemoved', 'organiserRemoved']);
   });
 
   it('needs the address of the customer, except for a small amount invoice up to 250 € gross', () => {

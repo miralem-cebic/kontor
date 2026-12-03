@@ -224,12 +224,19 @@ const documentDiscounts: Migration = {
 
 /**
  * Version 19: an invoice has the time and the place of its service, a ticket number and a participant, for an event
- * (F32). An invoice of version 18 has none of them. An issued invoice keeps its snapshot and its PDF, which were made
- * without them; a quote does not change.
+ * (F32), and may name an organiser (F33). An invoice of version 18 has none of them. The snapshot of an issued invoice
+ * or a finalized quote gets no organiser, as its PDF was made without one; nothing else of it changes, and its PDF is
+ * not touched. A draft quote does not change.
  */
 const eventDetails: Migration = {
   from: 18,
-  up: (raw) => (raw['kind'] === 'invoice' ? { serviceTime: null, serviceLocation: '', ticketNumber: '', participant: '', ...raw } : raw),
+  up: (raw) => {
+    const doc = raw['kind'] === 'invoice' ? { serviceTime: null, serviceLocation: '', ticketNumber: '', participant: '', organiserId: null, ...raw } : raw;
+    const issued = doc['issued'];
+    if (!isRecord(issued) || !isRecord(issued['snapshot'])) return doc;
+    const snapshot = issued['snapshot'];
+    return 'organiser' in snapshot ? doc : { ...doc, issued: { ...issued, snapshot: { ...snapshot, organiser: null } } };
+  },
 };
 
 /** Version 9: the documents of a contact are made in its language. A contact of version 8 is German, as its documents were. */
@@ -275,8 +282,8 @@ const snapshotLanguage: Migration = {
  * Version 17 adds payouts, income without an invoice (payouts/), a new kind of file; no existing file changes.
  * Version 18 gives expenses the contact of the supplier and, for § 13b UStG, the day of the service and of the invoice and the
  * rate of the tax owed (#32); no other file changes.
- * Version 19 gives invoices the time and the place of the service, a ticket number and a participant (F32); no other
- * file changes.
+ * Version 19 gives invoices the time and the place of the service, a ticket number and a participant (F32), and an
+ * organiser (F33); the snapshot of an issued document gets the organiser (none); no other file changes.
  */
 export const MIGRATIONS: Record<FileKind, readonly Migration[]> = {
   company: [severalAccounts, unchanged(2), unchanged(3), unchanged(4), quotePattern, unchanged(6), unchanged(7), unchanged(8), numberPatterns, unchanged(10), unchanged(11), unchanged(12), unchanged(13), unchanged(14), footerParts, unchanged(16), unchanged(17), unchanged(18)],

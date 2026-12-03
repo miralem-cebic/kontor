@@ -14,7 +14,7 @@ const company = sampleCompany();
 const customer = makeContact(sampleContact());
 const account = company.bank.accounts[0] as BankAccount;
 const content = (lines = sampleInvoice().lines, over: Parameters<typeof sampleInvoice>[0] = {}): DocumentContent =>
-  documentContent({ company, document: makeInvoice(customer.id, account.id, sampleInvoice({ ...over, lines }), null), customer, account, lang: 'de', number: null });
+  documentContent({ company, document: makeInvoice(customer.id, account.id, sampleInvoice({ ...over, lines }), null), customer, account, organiser: null, lang: 'de', number: null });
 const texts = (items: readonly Item[]) => items.filter((i): i is TextItem => i.kind === 'text');
 const manyLines = (n: number, description = '') => Array.from({ length: n }, (_, i) => sampleLine({ name: `Position ${i + 1}`, description, quantity: quantity(1000), unitPrice: cents(10000) }));
 
@@ -59,7 +59,7 @@ describe('layoutDocument', () => {
 
   it('the email and phone of the customer stand in the information block, below the reference lines and outside the address window', () => {
     const phoned = makeContact(sampleContact({ contact: { email: 'einkauf@kunde.example', phone: '+49 30 123456' } }));
-    const c = documentContent({ company, document: makeInvoice(phoned.id, account.id, sampleInvoice(), null), customer: phoned, account, lang: 'de', number: null });
+    const c = documentContent({ company, document: makeInvoice(phoned.id, account.id, sampleInvoice(), null), customer: phoned, account, organiser: null, lang: 'de', number: null });
     const items = texts(layoutDocument(c, metrics, { logo: false }).pages[0]?.items ?? []);
     const at = (text: string) => items.find((i) => i.text === text);
     const number = at('Kundennummer');
@@ -77,6 +77,20 @@ describe('layoutDocument', () => {
     // and the body starts below the block
     const title = at('Rechnungsentwurf');
     expect(title?.y).toBeGreaterThan(at('Ihr Telefon')?.y ?? Infinity);
+  });
+
+  it('the block of the organiser stands after the introduction and before the lines, kept together (F33)', () => {
+    const withBlock: DocumentContent = { ...content(), intro: 'Im Namen und für Rechnung des Veranstalters.', organiser: { heading: 'Veranstalter', lines: ['Event GmbH', 'Am Markt 1', '97877 Wertheim'] } };
+    const items = texts(layoutDocument(withBlock, metrics, { logo: false }).pages[0]?.items ?? []);
+    const y = (text: string) => items.find((i) => i.text === text)?.y ?? NaN;
+    expect(items.find((i) => i.text === 'Veranstalter')).toMatchObject({ x: 25 * MM, font: 'bold' });
+    expect(y('Im Namen und für Rechnung des Veranstalters.')).toBeLessThan(y('Veranstalter'));
+    expect(y('Veranstalter')).toBeLessThan(y('Event GmbH'));
+    expect(y('Event GmbH')).toBeLessThan(y('97877 Wertheim'));
+    expect(y('97877 Wertheim')).toBeLessThan(y('Pos.'));
+    // without a block nothing moves
+    const plain = texts(layoutDocument(content(), metrics, { logo: false }).pages[0]?.items ?? []);
+    expect(plain.some((i) => i.text === 'Veranstalter')).toBe(false);
   });
 
   it('numbers are right aligned in their column', () => {

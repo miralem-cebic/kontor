@@ -368,26 +368,54 @@ describe('version 17 → 18: the supplier, the days and the rate of an expense w
   });
 });
 
-describe('version 18 → 19: the time and place of the service, the ticket and the participant (F32)', () => {
+describe('version 18 → 19: the details of an event (F32) and its organiser (F33)', () => {
   const asV18 = (file: object) => ({ ...JSON.parse(JSON.stringify(file)), schemaVersion: 18 }) as Record<string, unknown>;
   const customer = makeContact(sampleContact());
   const accountId = sampleCompany().bank.defaultAccountId;
   const draft = makeInvoice(customer.id, accountId, sampleInvoice(), null);
-  /** An invoice as version 18 wrote it: without the fields of an event */
+  /** A snapshot as version 18 wrote it: without the organiser */
+  const snapshotV18 = (raw: Record<string, unknown>): Record<string, unknown> => {
+    const issued = raw['issued'] as Record<string, unknown> | null;
+    if (!issued) return raw;
+    const { organiser: _o, ...snapshot } = issued['snapshot'] as Record<string, unknown>;
+    return { ...raw, issued: { ...issued, snapshot } };
+  };
+  /** An invoice as version 18 wrote it: without the fields of an event and without an organiser */
   const invoiceV18 = (inv: object = draft): Record<string, unknown> => {
-    const { serviceTime: _t, serviceLocation: _l, ticketNumber: _n, participant: _p, ...raw } = asV18(inv);
-    return raw;
+    const { serviceTime: _t, serviceLocation: _l, ticketNumber: _n, participant: _p, organiserId: _o, ...raw } = asV18(inv);
+    return snapshotV18(raw);
   };
 
-  it('an invoice of version 18 has no time, place, ticket or participant, and is otherwise the same', () => {
+  it('an invoice of version 18 has no time, place, ticket, participant or organiser, and is otherwise the same', () => {
     expect(migrate('document', invoiceV18())).toEqual({ ...draft, schemaVersion: SCHEMA_VERSION });
+    expect(draft.organiserId).toBeNull();
   });
 
-  it('an issued invoice gets them empty too, and keeps its number, snapshot and PDF', () => {
+  it('an issued invoice gets them empty too, its snapshot no organiser, and keeps its number and PDF', () => {
     const issued = { ...draft, issued: sampleIssued('RE-2026-0001') };
     const migrated = migrate('document', invoiceV18(issued)) as InvoiceFile & { issued: IssuedInfo };
-    expect(migrated).toMatchObject({ serviceTime: null, serviceLocation: '', ticketNumber: '', participant: '' });
+    expect(migrated).toMatchObject({ serviceTime: null, serviceLocation: '', ticketNumber: '', participant: '', organiserId: null });
     expect(migrated.issued).toEqual(issued.issued);
+    expect(migrated.issued.snapshot.organiser).toBeNull();
+  });
+
+  it('a finalized quote gets no organiser in its snapshot, and nothing else changes', () => {
+    const quote = { ...makeQuote(customer.id, sampleQuote()), issued: sampleIssued('AN-2026-0001') };
+    expect(migrate('document', snapshotV18(asV18(quote)))).toEqual({ ...quote, schemaVersion: SCHEMA_VERSION });
+  });
+
+  it('an organiser is a contact ID, and the organiser of a snapshot a contact profile; anything else is refused', () => {
+    const organiser = makeContact(sampleContact({ name: 'Event GmbH' }));
+    const raw = { ...asV18(draft), schemaVersion: SCHEMA_VERSION };
+    expect(migrate('document', { ...raw, organiserId: organiser.id }).kind).toBe('invoice');
+    const issued = asV18({ ...draft, issued: sampleIssued('RE-2026-0001', { snapshot: { ...sampleIssued().snapshot, organiser: sampleContact({ name: 'Event GmbH' }) } }) });
+    expect((migrate('document', { ...issued, schemaVersion: SCHEMA_VERSION }) as InvoiceFile).issued?.snapshot.organiser?.name).toBe('Event GmbH');
+    for (const bad of [{ organiserId: '__proto__' }, { organiserId: '../x' }, { organiserId: 7 }]) {
+      expect(() => migrate('document', { ...raw, ...bad }), JSON.stringify(bad)).toThrow(InvalidFileError);
+    }
+    const stored = issued['issued'] as Record<string, unknown>;
+    const badSnapshot = { ...issued, schemaVersion: SCHEMA_VERSION, issued: { ...stored, snapshot: { ...(stored['snapshot'] as Record<string, unknown>), organiser: { name: 'Event GmbH' } } } };
+    expect(() => migrate('document', badSnapshot)).toThrow(InvalidFileError);
   });
 
   it('an invoice with them keeps them; a time that is not a time of day or a value too long is refused', () => {
@@ -422,7 +450,7 @@ describe('version 18 → 19: the time and place of the service, the ticket and t
     }
   });
 
-  it('an app that knows only version 18 refuses an invoice of version 19, so it never drops the details of an event', () => {
+  it('an app that knows only version 18 refuses an invoice of version 19, so it never drops the details of an event or its organiser', () => {
     expect(() => upgrade('document', { ...draft, schemaVersion: 19 }, MIGRATIONS.document, 18)).toThrow(NewerSchemaError);
   });
 });

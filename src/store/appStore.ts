@@ -427,18 +427,18 @@ export function updateQuote(id: DocumentId, customerId: ContactId, content: Quot
   if (next !== current) putDocument(next);
 }
 
-/** A new invoice draft from checked content, made from a quote or not. Returns its ID. */
-export function addInvoice(customerId: ContactId, accountId: AccountId, content: InvoiceContent, quoteId: DocumentId | null): DocumentId {
-  const invoice = makeInvoice(customerId, accountId, content, quoteId);
+/** A new invoice draft from checked content, made from a quote or not, with an organiser (F33) or none. Returns its ID. */
+export function addInvoice(customerId: ContactId, accountId: AccountId, organiserId: ContactId | null, content: InvoiceContent, quoteId: DocumentId | null): DocumentId {
+  const invoice = makeInvoice(customerId, accountId, content, quoteId, organiserId);
   putDocument(invoice);
   return invoice.id;
 }
 
 /** Only a draft can change; an issued invoice stays as it is (ADR 0004) */
-export function updateInvoice(id: DocumentId, customerId: ContactId, accountId: AccountId, content: InvoiceContent) {
+export function updateInvoice(id: DocumentId, customerId: ContactId, accountId: AccountId, organiserId: ContactId | null, content: InvoiceContent) {
   const current = get().documents.get(id);
   if (!current || current.deletedAt || current.kind !== 'invoice' || current.issued) return;
-  const next = withChanges<InvoiceMergeableField, InvoiceFile>(current, { customerId, accountId, ...content });
+  const next = withChanges<InvoiceMergeableField, InvoiceFile>(current, { customerId, accountId, organiserId, ...content });
   if (next !== current) putDocument(next);
 }
 

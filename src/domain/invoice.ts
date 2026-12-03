@@ -151,6 +151,20 @@ export interface IssueSnapshot {
   company: CompanyProfile;
   customer: ContactProfile;
   account: AccountDetails;
+  /** The organiser an invoice names (F33, ADR 0008); null when it names none, and always for a quote */
+  organiser: ContactProfile | null;
+}
+
+/**
+ * Who an invoice is about: the customer, the account it is paid to, and the organiser of an event on whose behalf it is
+ * issued (F33), printed in a block of its own; null when there is none. The organiser changes neither the issuer, the
+ * totals nor the tax treatment: whether an invoice may be issued on behalf of another party, and with which wording,
+ * is for the user to check (ADR 0008).
+ */
+export interface InvoiceParties {
+  customerId: string;
+  accountId: string;
+  organiserId: string | null;
 }
 
 /** An issued invoice: its number, the time it was issued, the snapshot and the PDF in documents/issued/ with its SHA-256 */
@@ -210,6 +224,8 @@ export interface InvoiceDraft extends DiscountDraft {
   paymentTermDays: string;
   /** The account the invoice is paid to */
   accountId: string;
+  /** The contact the invoice names as the organiser (F33); empty when none */
+  organiserId: string;
   taxTreatment: TaxTreatment;
   orderReference: string;
   leitwegId: string;
@@ -237,6 +253,7 @@ export const emptyInvoiceDraft = (today: string, accountId: string, paymentTermD
   participant: '',
   paymentTermDays: String(paymentTermDays),
   accountId,
+  organiserId: '',
   taxTreatment: 'standard',
   orderReference: '',
   leitwegId: '',
@@ -258,9 +275,9 @@ export const customerDefaults = (
 });
 
 /** `newKey` gives every line a key for the editor */
-export function draftFromInvoice(customerId: string, accountId: string, inv: InvoiceContent, locale: MoneyLocale, newKey: () => string): InvoiceDraft {
+export function draftFromInvoice(parties: InvoiceParties, inv: InvoiceContent, locale: MoneyLocale, newKey: () => string): InvoiceDraft {
   return {
-    customerId,
+    customerId: parties.customerId,
     date: inv.date,
     serviceKind: inv.service.kind,
     serviceDate: inv.service.kind === 'date' ? inv.service.date : '',
@@ -272,7 +289,8 @@ export function draftFromInvoice(customerId: string, accountId: string, inv: Inv
     ticketNumber: inv.ticketNumber,
     participant: inv.participant,
     paymentTermDays: String(inv.paymentTermDays),
-    accountId,
+    accountId: parties.accountId,
+    organiserId: parties.organiserId ?? '',
     taxTreatment: inv.taxTreatment,
     orderReference: inv.orderReference,
     leitwegId: inv.leitwegId,
@@ -296,8 +314,8 @@ export const invoiceDraftFromQuote = (base: InvoiceDraft, quote: QuoteContent, l
 });
 
 /** A new draft with the content of an issued invoice, dated `today`: the corrected invoice after a cancellation starts like this */
-export const invoiceDraftFromCopy = (customerId: string, accountId: string, inv: InvoiceContent, today: string, locale: MoneyLocale, newKey: () => string): InvoiceDraft => ({
-  ...draftFromInvoice(customerId, accountId, inv, locale, newKey),
+export const invoiceDraftFromCopy = (parties: InvoiceParties, inv: InvoiceContent, today: string, locale: MoneyLocale, newKey: () => string): InvoiceDraft => ({
+  ...draftFromInvoice(parties, inv, locale, newKey),
   date: today,
 });
 
@@ -318,7 +336,7 @@ export function readInvoice(
   d: InvoiceDraft,
   locale: MoneyLocale,
   smallBusiness: boolean,
-): Result<{ customerId: string; accountId: string; content: InvoiceContent }, InvoiceFieldError[]> {
+): Result<InvoiceParties & { content: InvoiceContent }, InvoiceFieldError[]> {
   const c = new Checker<InvoiceField>();
   if (!d.customerId) c.add('customerId', 'required');
   if (!d.accountId) c.add('accountId', 'required');
@@ -351,6 +369,7 @@ export function readInvoice(
   return c.done(() => ({
     customerId: d.customerId,
     accountId: d.accountId,
+    organiserId: d.organiserId || null,
     content: { date: d.date, service, serviceTime, serviceLocation, ticketNumber, participant, paymentTermDays, taxTreatment, orderReference, leitwegId, subject, introText, closingText, lines, discount },
   }));
 }
@@ -385,11 +404,21 @@ function readServiceTime(c: Checker<InvoiceField>, d: InvoiceDraft, service: Ser
  *   reverse charge with a customer in another EU state (§ 14a Abs. 1 and 3 UStG).
  * - `ownVatId`: the company's own VAT ID, in the same cases.
  * - `accountRemoved`: the account the invoice is paid to was removed in the settings.
+ * - `organiserRemoved`: the contact chosen as the organiser (F33) was deleted.
  * - `smallBusinessLimit`: the invoice is dated after the day the 100,000 € limit of the year was crossed, so it needs VAT
  *   (§ 19 Abs. 1 UStG). `smallBusinessPreviousYear`: the turnover of the year before was above 25,000 €, so the small
  *   business scheme does not apply to any invoice of the year.
  */
-export type IssueProblem = 'noCustomer' | 'noLines' | 'customerAddress' | 'customerVatId' | 'ownVatId' | 'accountRemoved' | 'smallBusinessLimit' | 'smallBusinessPreviousYear';
+export type IssueProblem =
+  | 'noCustomer'
+  | 'noLines'
+  | 'customerAddress'
+  | 'customerVatId'
+  | 'ownVatId'
+  | 'accountRemoved'
+  | 'organiserRemoved'
+  | 'smallBusinessLimit'
+  | 'smallBusinessPreviousYear';
 
 export interface IssueFacts {
   lineCount: number;
@@ -400,6 +429,8 @@ export interface IssueFacts {
   /** The company's USt-IdNr.; empty when it has none */
   ownVatId: string;
   accountActive: boolean;
+  /** False when the chosen organiser was deleted or is gone; true when none is chosen */
+  organiserActive: boolean;
   /** Why the small business treatment is refused for this invoice's date (`smallBusinessRefusalOf`), or null */
   smallBusinessRefusal: ExemptionEnd | null;
 }
@@ -431,6 +462,7 @@ export function issueProblems(f: IssueFacts): IssueProblem[] {
   if (customer && bothVatIds && !isForeignEuVatId(customer.vatId)) problems.push('customerVatId');
   if (bothVatIds && !f.ownVatId) problems.push('ownVatId');
   if (!f.accountActive) problems.push('accountRemoved');
+  if (!f.organiserActive) problems.push('organiserRemoved');
   if (f.smallBusinessRefusal) problems.push(f.smallBusinessRefusal.reason === 'previousYear' ? 'smallBusinessPreviousYear' : 'smallBusinessLimit');
   return problems;
 }

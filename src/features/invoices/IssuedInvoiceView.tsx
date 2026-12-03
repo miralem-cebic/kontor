@@ -91,6 +91,7 @@ export function IssuedInvoiceView({ invoice, onDone, onOpen, onCopy }: Props) {
           <h2 id="issued-facts">{t('invoices.sectionInvoice')}</h2>
           <dl className="facts">
             <Fact label={t('documents.customer')}>{snapshot.customer.name}</Fact>
+            {snapshot.organiser && <Fact label={t('invoices.organiser')}>{snapshot.organiser.name}</Fact>}
             {cancels && (
               <Fact label={t('invoices.cancels')}>
                 <InvoiceRef id={cancels.id} number={cancels.number} date={cancels.date} onOpen={onOpen} />

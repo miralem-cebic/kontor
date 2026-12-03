@@ -66,20 +66,25 @@ describe('contactsTable', () => {
 });
 
 describe('expensesTable', () => {
-  it('lists the expenses oldest first, with the VAT inside each amount and the account by name', () => {
-    const later = makeExpense({ ...sampleExpense(), accountId: ACCOUNT_ID });
-    const earlier = makeExpense(sampleExpense({ date: '2026-10-01', gross: cents(11_900), taxTreatment: 'euReverseCharge', vatRate: basisPoints(0), accountId: null, category: '', supplier: 'Druckerei Ost' }));
+  it('lists the expenses oldest first, with the VAT inside each amount, the tax owed under § 13b with its days, and the account by name', () => {
+    const later = makeExpense({ ...sampleExpense(), accountId: ACCOUNT_ID, supplierId: null });
+    const earlier = makeExpense({
+      ...sampleExpense({ date: '2026-10-01', gross: cents(11_900), taxTreatment: 'euReverseCharge', vatRate: basisPoints(1_900), serviceDate: '2026-09-30', invoiceDate: '2026-10-01', category: '', supplier: 'Druckerei Ost' }),
+      accountId: null,
+      supplierId: null,
+    });
     const table = expensesTable([later, earlier], COMPANY.bank.accounts);
+    expect(table.header.slice(7, 11)).toEqual(['USt im Betrag', 'USt nach § 13b', 'Datum der Leistung', 'Datum der Rechnung']);
     const first = cellsOf(table, 1);
     const second = cellsOf(table, 2);
     expect(first.slice(0, 2)).toEqual(['2026-10-01', 'Druckerei Ost']);
     expect(first[4]).toBe('119,00');
     expect(first[5]).toBe('Lieferant aus der EU (Reverse-Charge)');
-    expect(first[7]).toBe('0,00');
+    expect(first.slice(7, 11)).toEqual(['0,00', '22,61', '2026-09-30', '2026-10-01']);
     expect(second.slice(0, 2)).toEqual(['2026-10-28', 'Telekom']);
     expect(second[4]).toBe('49,99');
-    expect(second[7]).toBe('7,98');
-    expect(second[8]).toBe(accountName(COMPANY.bank.accounts[0]!));
+    expect(second.slice(7, 11)).toEqual(['7,98', '0,00', '', '']);
+    expect(second[11]).toBe(accountName(COMPANY.bank.accounts[0]!));
   });
 });
 

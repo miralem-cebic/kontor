@@ -25,6 +25,7 @@ test('reports: income per customer, expenses per category, open items, the year 
   await page.getByRole('button', { name: 'Neue Ausgabe' }).click();
   await page.getByLabel('Lieferant').fill('Telekom');
   await page.getByLabel('Betrag in € (brutto)').fill('49,99');
+  await page.getByLabel('Umsatzsteuer auf dem Beleg').selectOption({ label: 'Deutsche Umsatzsteuer' });
   await page.getByLabel('Kategorie').fill('Telefon');
   await page.getByRole('button', { name: 'Ausgabe speichern' }).click();
 

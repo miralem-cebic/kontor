@@ -25,15 +25,17 @@
 //   its instructions, tests/fixtures/vat/form-2026.ts): an expense of the treatment "supplier in another EU state" is a service
 //   under § 3a Abs. 2 UStG (line 30: Kz 46 base, Kz 47 tax; the tax arises at the end of the period of the performance, § 13b Abs. 1),
 //   one of the treatment "supplier outside the EU" a service of a supplier established abroad (line 32: Kz 84 and 85; the tax arises
-//   with the invoice, at the latest at the end of the month after the performance, § 13b Abs. 2 Nr. 1). The recipient owes the tax
-//   (§ 13b Abs. 5 Satz 1) at the standard rate on the amount paid, and deducts it as input tax (line 41: Kz 67, § 15 Abs. 1 Satz 1
+//   with the invoice, at the latest at the end of the month after the performance, § 13b Abs. 2 Nr. 1; paid in advance: the period
+//   of the payment, § 13b Abs. 4 Satz 2). The caller passes the day the tax arises (`expenseTaxDate` in expense.ts, #32). The
+//   recipient owes the tax (§ 13b Abs. 5 Satz 1) at the rate the person chose (19 % or 7 %) on the amount paid
+//   (`reverseChargeTax`), and deducts it as input tax (line 41: Kz 67, § 15 Abs. 1 Satz 1
 //   Nr. 4). Line 37 (the tax) includes lines 30 and 32, line 45 takes the input tax from it, so the prepayment of a business with
-//   regular VAT does not change. The date of the expense stands for the day of the performance and of the invoice.
+//   regular VAT does not change.
 //   A small business owes the same tax and files for the periods in which it is to be declared (§ 18 Abs. 4a UStG, `mode:
 //   'smallBusiness'`: only lines 30 and 32), but may not deduct input tax ("Für den Zeitraum der Anwendung der Kleinunternehmer-
 //   Regelung sind Sie nicht berechtigt, ... Vorsteuern nach § 15 UStG abzuziehen", instructions of the form): Kz 67 is 0.
-//   UNVERIFIED: the 19 % is the standard rate on the amount paid; kontor does not know if the service is taxed at 7 % or if the amount
-//   paid is the net amount. Cases of § 13b Abs. 2 Nr. 2 to 12 (lines 31 and 32 for construction services, gold, scrap) are not covered.
+//   UNVERIFIED: that the amount paid is the net amount (the supplier charged no VAT). Cases of § 13b Abs. 2 Nr. 2 to 12 (lines 31
+//   and 32 for construction services, gold, scrap) and services over more than a year (§ 13b Abs. 3) are not covered.
 // - Payouts without an invoice of kontor count like an invoice that was paid at once (`source: 'payout'`, src/app/ustva.ts):
 //   a payer in another EU state is Kz 21, a payer outside the EU Kz 45, a German payer with VAT inside Kz 81 or 86.
 // - Every field lists the records behind it (`bookings`); their bases and taxes add up to the field.
@@ -41,9 +43,9 @@
 // - The Kennzahlen come from `tax/params/<year>.ts`. Bases are entered in whole euros (`wholeEuros`), taxes in euros and cents.
 // https://www.gesetze-im-internet.de/ustg_1980/__13.html, https://www.gesetze-im-internet.de/ustg_1980/__20.html
 
-import { cents, percentOf, subtract, sum, type BasisPoints, type Cents } from './money';
+import { cents, subtract, sum, type BasisPoints, type Cents } from './money';
 import { comparePayments, proportion } from './payment';
-import type { ExpenseTaxTreatment } from './expense';
+import { reverseChargeTax as owedTax, type ExpenseTaxTreatment } from './expense';
 import type { TaxTreatment } from './invoice';
 import { addDays, endOfNextMonth } from './dates';
 import { taxParams } from './tax/params';
@@ -143,12 +145,14 @@ export interface UstvaPayment {
 
 export interface UstvaExpense {
   id: string;
-  /** The day of the payment, which stands for the day of the performance and of the invoice (kontor stores no other date) */
+  /** The day whose period takes the tax: the day of the payment, or for § 13b the day the tax arises (`expenseTaxDate`) */
   date: string;
   taxTreatment: ExpenseTaxTreatment;
   gross: Cents;
   /** The German VAT inside the gross amount; 0 without it */
   vat: Cents;
+  /** The rate of the tax owed under § 13b (19 % or 7 %); not read for the other treatments */
+  vatRate: BasisPoints;
   /** Paid on a day on which the business was a small business: no input tax (§ 15 UStG); a tax it owes under § 13b UStG is still declared */
   smallBusiness: boolean;
 }
@@ -320,8 +324,8 @@ function recognized(input: UstvaInput): Part[] {
   return result;
 }
 
-/** The German tax a service of a foreign supplier is subject to when the recipient owes it (§ 13b Abs. 5 UStG): the standard rate on the amount paid */
-const reverseChargeTax = (e: UstvaExpense): Cents => percentOf(e.gross, STANDARD_RATE);
+/** The German tax a service of a foreign supplier is subject to when the recipient owes it (§ 13b Abs. 5 UStG): its rate on the amount paid */
+const reverseChargeTax = (e: UstvaExpense): Cents => owedTax(e);
 
 /** Adds up the amounts of a record per ID, in the order the records first appear */
 function bookingsOf(kind: UstvaBooking['kind'], rows: readonly { id: string; base: Cents | null; tax: Cents | null }[]): UstvaBooking[] {

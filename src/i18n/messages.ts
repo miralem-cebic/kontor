@@ -545,6 +545,81 @@ const MESSAGES_SRC = {
   },
   'expenses.saved': { de: 'Ausgabe von „{supplier}“ gespeichert', en: 'Expense from “{supplier}” saved' },
   'expenses.deleted': { de: 'Ausgabe von „{supplier}“ gelöscht', en: 'Expense from “{supplier}” deleted' },
+  // The tax treatment of an expense (#32): the choice, the decision flow, the tax owed under § 13b and the hints about the supplier
+  'expenses.taxTreatmentChoose': { de: 'Bitte wählen', en: 'Please choose' },
+  'expenses.supplierContact': { de: 'Aus den Kontakten', en: 'From the contacts' },
+  'expenses.supplierContactHint': {
+    de: 'Optional. Land und USt-IdNr. des Kontakts werden mit der Umsatzsteuer auf dem Beleg abgeglichen.',
+    en: 'Optional. The country and VAT ID of the contact are checked against the VAT on the receipt.',
+  },
+  'expenses.supplierContactNone': { de: 'Keiner, nur der Name', en: 'None, the name only' },
+  'expenses.supplierContactGone': { de: '{name} (gelöscht oder kein Lieferant)', en: '{name} (deleted or no supplier)' },
+  'expenses.problemSupplierRemoved': { de: 'Dieser Kontakt ist gelöscht oder kein Lieferant. Bitte einen anderen wählen oder keinen.', en: 'This contact is deleted or no supplier. Please choose another one or none.' },
+  'expenses.problemReverseChargeRate': { de: 'Bitte 19 % oder 7 % wählen.', en: 'Please choose 19 % or 7 %.' },
+  'expenses.grossHintSmallBusiness': {
+    de: 'Als Kleinunternehmer ziehst du keine Vorsteuer ab: der Bruttobetrag ist die Ausgabe.',
+    en: 'As a small business you deduct no input tax: the gross amount is the expense.',
+  },
+  'expenses.reverseChargeRate': { de: 'Steuersatz nach § 13b', en: 'Rate under § 13b' },
+  'expenses.reverseChargeRateHint': { de: '19 %, außer die Leistung hat den ermäßigten Satz.', en: '19 %, unless the service has the reduced rate.' },
+  'expenses.flowTitle': { de: 'Welche Umsatzsteuer steht auf dem Beleg?', en: 'Which VAT is on the receipt?' },
+  'expenses.flowDomestic': {
+    de: 'Lieferant in Deutschland, deutsche Umsatzsteuer ausgewiesen: „Deutsche Umsatzsteuer“.',
+    en: 'Supplier in Germany, German VAT shown: “German VAT”.',
+  },
+  'expenses.flowEu': {
+    de: 'Lieferant in einem anderen EU-Staat, keine Umsatzsteuer, Hinweis auf die Steuerschuldnerschaft des Leistungsempfängers: „Lieferant aus der EU (Reverse-Charge)“ (§ 13b Abs. 1 UStG).',
+    en: 'Supplier in another EU state, no VAT, a note that the recipient owes the tax: “Supplier in the EU (reverse charge)” (§ 13b (1) UStG).',
+  },
+  'expenses.flowThirdCountry': {
+    de: 'Lieferant außerhalb der EU, keine Umsatzsteuer: „Lieferant außerhalb der EU“ (§ 13b Abs. 2 Nr. 1 UStG).',
+    en: 'Supplier outside the EU, no VAT: “Supplier outside the EU” (§ 13b (2) no. 1 UStG).',
+  },
+  'expenses.flowNoVat': {
+    de: 'Keine Umsatzsteuer auf dem Beleg, oder die Umsatzsteuer eines anderen Staates: „Ohne Umsatzsteuer“; der Bruttobetrag ist die Ausgabe.',
+    en: 'No VAT on the receipt, or the VAT of another state: “No VAT”; the gross amount is the expense.',
+  },
+  'expenses.flowNote': {
+    de: 'Entscheidend ist der Beleg, nicht der Name des Anbieters: Apple, Microsoft und Google rechnen je nach Konto und Datum über verschiedene Gesellschaften ab. Eine Ausfüllhilfe, keine Steuerberatung.',
+    en: 'The receipt decides, not the name of the provider: Apple, Microsoft and Google invoice through different companies depending on the account and the date. A filling aid, not tax advice.',
+  },
+  'expenses.serviceDate': { de: 'Datum der Leistung', en: 'Date of the service' },
+  'expenses.serviceDateHint': { de: 'Optional. Leer: das Datum der Zahlung. Bei einem Abo der letzte Tag des Zeitraums.', en: 'Optional. Empty: the date paid. For a subscription the last day of its period.' },
+  'expenses.invoiceDate': { de: 'Datum der Rechnung', en: 'Date of the invoice' },
+  'expenses.invoiceDateHint': { de: 'Optional. Leer: das Datum der Zahlung.', en: 'Optional. Empty: the date paid.' },
+  'expenses.owedRegular': {
+    de: 'Du schuldest {tax} Umsatzsteuer nach § 13b UStG ({rate} auf {base}) und ziehst sie als Vorsteuer wieder ab; in der Voranmeldung gleichen sich beide aus.',
+    en: 'You owe {tax} VAT under § 13b UStG ({rate} on {base}) and deduct it again as input tax; on the advance return the two cancel out.',
+  },
+  'expenses.owedSmallBusiness': {
+    de: 'Du schuldest {tax} Umsatzsteuer nach § 13b UStG ({rate} auf {base}), auch als Kleinunternehmer, und darfst sie nicht als Vorsteuer abziehen.',
+    en: 'You owe {tax} VAT under § 13b UStG ({rate} on {base}), also as a small business, and may not deduct it as input tax.',
+  },
+  'expenses.owedArises': {
+    de: 'Sie gehört in die Voranmeldung des Zeitraums mit dem {date} (§ 13b Abs. 1, 2 und 4 UStG).',
+    en: 'It belongs on the advance return of the period that holds {date} (§ 13b (1), (2) and (4) UStG).',
+  },
+  'expenses.returnRequired': { de: 'Umsatzsteuer-Voranmeldung nötig (§ 18 Abs. 4a UStG).', en: 'Advance VAT return required (§ 18 (4a) UStG).' },
+  'expenses.warnSupplierUnknown': {
+    de: 'Wähle den Lieferanten aus den Kontakten, damit kontor seine USt-IdNr. prüfen kann: Bei Reverse-Charge steht sie auf seiner Rechnung.',
+    en: 'Choose the supplier from the contacts so that kontor can check its VAT ID: with reverse charge it is on its invoice.',
+  },
+  'expenses.warnSupplierVatId': {
+    de: 'Der Kontakt hat keine USt-IdNr. eines anderen EU-Staates. Prüfe die Rechnung: Bei Reverse-Charge steht sie darauf.',
+    en: 'The contact has no VAT ID of another EU state. Check the invoice: with reverse charge it is on it.',
+  },
+  'expenses.warnSupplierInGermany': {
+    de: 'Der Lieferant sitzt laut Kontakt in Deutschland. Ein Lieferant in Deutschland berechnet in der Regel deutsche Umsatzsteuer.',
+    en: 'According to the contact the supplier is in Germany. A supplier in Germany usually charges German VAT.',
+  },
+  'expenses.warnSupplierOutsideEu': {
+    de: 'Der Lieferant sitzt laut Kontakt außerhalb der EU. Dann passt „Lieferant außerhalb der EU“.',
+    en: 'According to the contact the supplier is outside the EU. Then “Supplier outside the EU” fits.',
+  },
+  'expenses.warnSupplierInEu': {
+    de: 'Der Lieferant sitzt laut Kontakt in der EU. Dann passt „Lieferant aus der EU (Reverse-Charge)“ oder „Deutsche Umsatzsteuer“.',
+    en: 'According to the contact the supplier is in the EU. Then “Supplier in the EU (reverse charge)” or “German VAT” fits.',
+  },
   'payouts.nav': { de: 'Auszahlungen', en: 'Payouts' },
   'payouts.title': { de: 'Auszahlungen ohne Rechnung', en: 'Payouts without an invoice' },
   'payouts.intro': {
@@ -715,6 +790,9 @@ const MESSAGES_SRC = {
   'csv.expense.treatment': { de: 'USt-Behandlung', en: 'VAT treatment' },
   'csv.expense.vatRate': { de: 'USt-Satz', en: 'VAT rate' },
   'csv.expense.vat': { de: 'USt im Betrag', en: 'VAT in amount' },
+  'csv.expense.reverseChargeTax': { de: 'USt nach § 13b', en: 'VAT under § 13b' },
+  'csv.expense.serviceDate': { de: 'Datum der Leistung', en: 'Date of the service' },
+  'csv.expense.invoiceDate': { de: 'Datum der Rechnung', en: 'Date of the invoice' },
   'csv.expense.account': { de: 'Konto', en: 'Account' },
   'csv.expense.note': { de: 'Notiz', en: 'Note' },
   'csv.status.final': { de: 'Abgeschlossen', en: 'Finalized' },
@@ -893,7 +971,7 @@ const MESSAGES_SRC = {
   'ustva.assumptions.title': { de: 'Annahmen', en: 'Assumptions' },
   'ustva.assume.taxFree': { de: 'Steuerfreie und nicht steuerbare Umsätze (41, 21, 60, 45) zählen zum selben Zeitpunkt wie die steuerpflichtigen. Bei Zweifeln frage das Finanzamt oder deine Steuerberatung.', en: 'Tax-free and non-taxable supplies (41, 21, 60, 45) count at the same time as the taxable ones. If in doubt, ask the tax office or your tax advisor.' },
   'ustva.assume.inputTax': { de: 'Die Vorsteuer zählt nach dem Datum der Ausgabe. Maßgeblich ist, dass die Rechnung vorliegt und die Leistung erbracht ist (§ 15 UStG).', en: 'Input tax counts by the date of the expense. What matters is that the invoice exists and the service has been performed (§ 15 UStG).' },
-  'ustva.assume.reverseCharge': { de: 'Steuerschuldnerschaft des Leistungsempfängers (46/47, 84/85, 67): kontor nimmt an, dass eine Ausgabe mit dieser Art der Steuer eine Leistung ist, und rechnet 19 % auf den gezahlten Betrag. Das Datum der Ausgabe gilt als Tag der Leistung und der Rechnung, weil kontor nur den Zahlungstag kennt. Bei 46/47 entsteht die Steuer mit Ablauf des Zeitraums der Leistung, bei 84/85 mit der Rechnung, spätestens mit Ablauf des Folgemonats (§ 13b Abs. 1 und 2 UStG). Liegt die Leistung in einem früheren Zeitraum, gehört der Betrag dorthin.', en: 'Reverse charge (46/47, 84/85, 67): kontor assumes that an expense with this kind of tax is a service and calculates 19 % on the amount paid. The date of the expense stands for the day of the performance and of the invoice, because kontor knows only the day of payment. For 46/47 the tax arises at the end of the period of the performance, for 84/85 with the invoice, at the latest at the end of the following month (§ 13b Abs. 1 and 2 UStG). If the service falls in an earlier period, the amount belongs there.' },
+  'ustva.assume.reverseCharge': { de: 'Steuerschuldnerschaft des Leistungsempfängers (46/47, 84/85, 67): kontor nimmt an, dass eine Ausgabe mit dieser Art der Steuer eine Leistung ist, und rechnet den bei der Ausgabe gewählten Satz (19 % oder 7 %) auf den gezahlten Betrag. Bei 46/47 entsteht die Steuer mit Ablauf des Zeitraums der Leistung, bei 84/85 mit der Rechnung, spätestens mit Ablauf des Folgemonats, und bei einer Zahlung vor der Leistung im Zeitraum der Zahlung (§ 13b Abs. 1, 2 und 4 UStG). Ohne Datum der Leistung oder der Rechnung gilt der Zahlungstag.', en: 'Reverse charge (46/47, 84/85, 67): kontor assumes that an expense with this kind of tax is a service and calculates the rate chosen with the expense (19 % or 7 %) on the amount paid. For 46/47 the tax arises at the end of the period of the performance, for 84/85 with the invoice, at the latest at the end of the following month, and for a payment before the service in the period of the payment (§ 13b Abs. 1, 2 and 4 UStG). Without a date of the service or of the invoice the day of payment stands for it.' },
   'ustva.assume.payouts': { de: 'Auszahlungen ohne eigene Rechnung zählen nach der Behandlung, die du gewählt hast: ein Zahler in einem anderen EU-Staat gehört in 21 und in die Zusammenfassende Meldung, ein Zahler außerhalb der EU in 45, ein deutscher Zahler mit Umsatzsteuer in 81 oder 86. Als Tag der Leistung gilt der Monat, den die Auszahlung abdeckt, sonst der Tag des Zahlungseingangs.', en: 'Payouts without an invoice of their own count by the treatment you chose: a payer in another EU state goes to 21 and to the summary report, a payer outside the EU to 45, a German payer with VAT inside to 81 or 86. The day of the service is the month the payout covers, otherwise the day the money arrived.' },
   'ustva.assume.customerCountry': { de: 'Das Land des Kunden ist das auf der Rechnung zum Zeitpunkt der Ausstellung.', en: 'The country of the customer is the one on the invoice when it was issued.' },
   'ustva.notCovered.title': { de: 'Nicht abgedeckt', en: 'Not covered' },

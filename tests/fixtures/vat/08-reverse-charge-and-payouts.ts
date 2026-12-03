@@ -1,13 +1,24 @@
-// Scenarios 11, 12, 14, 14b and 15 of #37, built with #34: expenses for which the recipient owes the tax (§ 13b UStG) and
+// Scenarios 11, 12, 14, 14b, 15 and 16 of #37, built with #34 and #32: expenses for which the recipient owes the tax (§ 13b UStG) and
 // payouts without an own invoice. The field numbers and the rules on when the tax arises are from the official form
 // "USt 1 A" 2026 and its instructions (tests/fixtures/vat/form-2026.ts); the law text was read at gesetze-im-internet.de
 // and dejure.org on 15 November 2026. kontor gives no tax advice; what could not be verified is marked UNVERIFIED.
 
 import type { VatScenario } from './helpers';
-import { foreignExpense, invoiceOf, payoutRows } from './helpers';
+import { foreignExpense, invoiceOf, payoutRows, R7 } from './helpers';
+import { expenseTaxDate } from '../../../src/domain/expense';
 
 const OCT = { year: 2026, kind: 'month', index: 10 } as const;
 const SEP = { year: 2026, kind: 'month', index: 9 } as const;
+const NOV = { year: 2026, kind: 'month', index: 11 } as const;
+const Q3 = { year: 2026, kind: 'quarter', index: 3 } as const;
+const Q4 = { year: 2026, kind: 'quarter', index: 4 } as const;
+
+/**
+ * Scenario 16: a service performed on 20 September and paid on 20 November, from a supplier in another EU state or abroad,
+ * with the invoice of 5 October or of 15 November. The row of the return carries the day the tax arises (src/app/ustva.ts).
+ */
+const performedInSeptember = (treatment: 'euReverseCharge' | 'thirdCountry', invoiceDate: string) =>
+  foreignExpense(expenseTaxDate({ date: '2026-11-20', taxTreatment: treatment, serviceDate: '2026-09-20', invoiceDate }), treatment, 10_000);
 const base = { method: 'accrual', permanentExtension: false } as const;
 const none = { invoices: [], payments: [], expenses: [] } as const;
 
@@ -99,6 +110,55 @@ export const scenarios: VatScenario[] = [
     sources: ['https://www.gesetze-im-internet.de/ustg_1980/__13b.html (Abs. 2 Nr. 1, Abs. 5)', 'https://www.gesetze-im-internet.de/ustg_1980/__15.html (Abs. 1 Satz 1 Nr. 4)', 'USt 1 A 2026, lines 32, 37 and 41'],
     input: { ...base, period: OCT, ...none, expenses: [foreignExpense('2026-10-17', 'thirdCountry', 5_000)] },
     expected: { otherReverseCharge: { base: 5_000, tax: 950, shown: true }, euReverseCharge: { shown: false }, inputTaxReverseCharge: { tax: 950 }, remainingPrepayment: { tax: 0 } },
+  },
+  {
+    id: '15c-reverse-charge-at-the-reduced-rate',
+    title: 'regular VAT: a service from an EU supplier that is taxed at 7 %: 100.00 € gives 7.00 € in Kz 47 and Kz 67',
+    reasoning:
+      'The recipient owes the tax at the rate that applies to the service (§ 12 UStG); kontor takes 19 % unless the person chooses 7 % from the receipt (#32). 100.00 € at 7 % = 7.00 €.',
+    sources: ['https://www.gesetze-im-internet.de/ustg_1980/__12.html (Abs. 2)', 'https://www.gesetze-im-internet.de/ustg_1980/__13b.html (Abs. 5 Satz 1)', 'USt 1 A 2026, lines 30 and 41'],
+    input: { ...base, period: OCT, ...none, expenses: [foreignExpense('2026-10-16', 'euReverseCharge', 10_000, { vatRate: R7 })] },
+    expected: { euReverseCharge: { base: 10_000, tax: 700 }, inputTaxReverseCharge: { tax: 700 }, remainingPrepayment: { tax: 0 } },
+  },
+  {
+    id: '16-13b-eu-period-of-the-service',
+    title: '§ 13b, EU supplier: performed 20 September, invoice 5 October, paid 20 November: the tax belongs to Q3, the quarter of the service',
+    reasoning: 'EU supplier: "entsteht die Steuer mit Ablauf des Voranmeldungszeitraums, in dem die Leistungen ausgeführt worden sind" (§ 13b Abs. 1). Neither the invoice nor the payment moves it.',
+    sources: ['https://www.gesetze-im-internet.de/ustg_1980/__13b.html (Abs. 1)'],
+    input: { ...base, period: Q3, ...none, expenses: [performedInSeptember('euReverseCharge', '2026-10-05')] },
+    expected: { euReverseCharge: { base: 10_000, tax: 1_900, shown: true } },
+  },
+  {
+    id: '16b-13b-eu-not-in-the-quarter-of-the-invoice',
+    title: '§ 13b, EU supplier: the same service is not in Q4',
+    reasoning: 'See 16.',
+    sources: ['https://www.gesetze-im-internet.de/ustg_1980/__13b.html (Abs. 1)'],
+    input: { ...base, period: Q4, ...none, expenses: [performedInSeptember('euReverseCharge', '2026-10-05')] },
+    expected: { euReverseCharge: { base: 0, shown: false } },
+  },
+  {
+    id: '16c-13b-abroad-month-of-the-invoice',
+    title: '§ 13b, supplier abroad: performed 20 September, invoice 5 October: the tax belongs to October, the month of the invoice',
+    reasoning: 'Supplier abroad: "mit Ausstellung der Rechnung, spätestens jedoch mit Ablauf des der Ausführung der Leistung folgenden Kalendermonats" (§ 13b Abs. 2). The invoice of 5 October comes before the end of October.',
+    sources: ['https://www.gesetze-im-internet.de/ustg_1980/__13b.html (Abs. 2 Eingangssatz and Nr. 1)'],
+    input: { ...base, period: OCT, ...none, expenses: [performedInSeptember('thirdCountry', '2026-10-05')] },
+    expected: { otherReverseCharge: { base: 10_000, tax: 1_900, shown: true } },
+  },
+  {
+    id: '16d-13b-abroad-end-of-the-next-month',
+    title: '§ 13b, supplier abroad: performed 20 September, no invoice until 15 November: the tax belongs to October (the end of the month after the service), not November',
+    reasoning: 'See 16c: "spätestens jedoch mit Ablauf des der Ausführung der Leistung folgenden Kalendermonats", here 31 October.',
+    sources: ['https://www.gesetze-im-internet.de/ustg_1980/__13b.html (Abs. 2 Eingangssatz)'],
+    input: { ...base, period: OCT, ...none, expenses: [performedInSeptember('thirdCountry', '2026-11-15')] },
+    expected: { otherReverseCharge: { base: 10_000, tax: 1_900 } },
+  },
+  {
+    id: '16e-13b-abroad-not-in-the-month-of-the-payment',
+    title: '§ 13b, supplier abroad: the same service is not in November, the month of the invoice and the payment',
+    reasoning: 'See 16d.',
+    sources: ['https://www.gesetze-im-internet.de/ustg_1980/__13b.html (Abs. 2 Eingangssatz)'],
+    input: { ...base, period: NOV, ...none, expenses: [performedInSeptember('thirdCountry', '2026-11-15')] },
+    expected: { otherReverseCharge: { base: 0, shown: false } },
   },
   {
     id: '15b-domestic-payout-with-vat',

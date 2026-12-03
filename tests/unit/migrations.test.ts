@@ -11,6 +11,11 @@ import { sampleCompany, sampleContact, sampleInvoice, sampleIssued, sampleItem, 
 
 const company = () => JSON.parse(JSON.stringify(sampleCompany())) as Record<string, unknown>;
 
+/** What version 18 adds to an expense of an earlier version (#32): no supplier contact, and the day of the payment for the other days */
+const EXPENSE_V18 = { supplierId: null, serviceDate: null, invoiceDate: null };
+/** A file of an earlier version as the current version reads it */
+const asCurrent = (kind: string, raw: Record<string, unknown>) => ({ ...raw, ...(kind === 'expense' ? EXPENSE_V18 : {}), schemaVersion: SCHEMA_VERSION });
+
 /** company.json as version 1 of the app wrote it: one bank account */
 const companyV1 = (): Record<string, unknown> => ({
   schemaVersion: 1,
@@ -29,8 +34,8 @@ const companyV1 = (): Record<string, unknown> => ({
 
 describe('migrate', () => {
   it('reads the current version', () => {
-    expect(SCHEMA_VERSION).toBe(17);
-    expect(migrate('company', company()).schemaVersion).toBe(17);
+    expect(SCHEMA_VERSION).toBe(18);
+    expect(migrate('company', company()).schemaVersion).toBe(18);
   });
 
   it('a file without version counts as version 1', () => {
@@ -105,7 +110,7 @@ describe('version 2 → 3: invoices', () => {
   it('files of version 2 stay as they are', () => {
     const files = { company: asV2(sampleCompany()), contact: asV2(makeContact(sampleContact())), item: asV2(makeItem(sampleItem())), document: asV2(makeQuote(makeContact(sampleContact()).id, sampleQuote())) };
     for (const [kind, raw] of Object.entries(files) as [keyof typeof files, Record<string, unknown>][]) {
-      expect(migrate(kind, raw)).toEqual({ ...raw, schemaVersion: SCHEMA_VERSION });
+      expect(migrate(kind, raw)).toEqual(asCurrent(kind, raw));
     }
   });
 
@@ -158,7 +163,7 @@ describe('version 4 → 5: cancellation invoices', () => {
       numbering: asV4({ schemaVersion: 4, range: 'invoice', counters: [{ key: '2026', last: 1 }], reservations: [] }),
     };
     for (const [kind, raw] of Object.entries(files) as [keyof typeof files, Record<string, unknown>][]) {
-      expect(migrate(kind, raw)).toEqual({ ...raw, schemaVersion: SCHEMA_VERSION });
+      expect(migrate(kind, raw)).toEqual(asCurrent(kind, raw));
     }
   });
 
@@ -220,7 +225,7 @@ describe('version 5 → 6: quote numbers', () => {
       numbering: asV5({ range: 'invoice', counters: [{ key: '2026', last: 1 }], reservations: [] }),
     };
     for (const [kind, raw] of Object.entries(files) as [keyof typeof files, Record<string, unknown>][]) {
-      expect(migrate(kind, raw)).toEqual({ ...raw, schemaVersion: SCHEMA_VERSION });
+      expect(migrate(kind, raw)).toEqual(asCurrent(kind, raw));
     }
   });
 
@@ -246,8 +251,8 @@ describe('version 12 → 13: expenses', () => {
   });
 
   it('an expense file is read with its checks', () => {
-    const raw = JSON.parse(JSON.stringify(expense)) as Record<string, unknown>;
-    expect(migrate('expense', raw)).toEqual(expense);
+    const raw = { ...(JSON.parse(JSON.stringify(expense)) as Record<string, unknown>), schemaVersion: 13 };
+    expect(migrate('expense', raw)).toEqual({ ...expense, ...EXPENSE_V18, receipt: null });
   });
 
   it('an expense with a tax treatment that is not known is refused', () => {
@@ -264,7 +269,7 @@ describe('version 12 → 13: expenses', () => {
       numbering: asV12({ range: 'invoice', counters: [{ key: '2026', last: 1 }], reservations: [] }),
     };
     for (const [kind, raw] of Object.entries(files) as [keyof typeof files, Record<string, unknown>][]) {
-      expect(migrate(kind, raw)).toEqual({ ...raw, schemaVersion: SCHEMA_VERSION });
+      expect(migrate(kind, raw)).toEqual(asCurrent(kind, raw));
     }
   });
 
@@ -303,13 +308,63 @@ describe('version 13 → 14: the import of contacts and items', () => {
       expense: asV13(makeExpense({ date: '2026-10-28', supplier: 'Telekom', reference: '', gross: cents(4_999), taxTreatment: 'domestic', vatRate: STANDARD_RATE, category: 'Telefon', accountId: null, note: '' })),
     };
     for (const [kind, raw] of Object.entries(files) as [keyof typeof files, Record<string, unknown>][]) {
-      expect(migrate(kind, raw)).toEqual({ ...raw, schemaVersion: SCHEMA_VERSION });
+      expect(migrate(kind, raw)).toEqual(asCurrent(kind, raw));
     }
   });
 
   it('an app that knows only version 13 refuses a contact of version 14, so it never drops a batch', () => {
     const raw = JSON.parse(JSON.stringify(makeContact(sampleContact()))) as Record<string, unknown>;
     expect(() => upgrade('contact', { ...raw, schemaVersion: 14 }, MIGRATIONS.contact, 13)).toThrow(NewerSchemaError);
+  });
+});
+
+describe('version 17 → 18: the supplier, the days and the rate of an expense with § 13b (#32)', () => {
+  const asV17 = (file: object) => ({ ...JSON.parse(JSON.stringify(file)), schemaVersion: 17 }) as Record<string, unknown>;
+  const supplier = makeContact(sampleContact({ name: 'Apple Distribution International' }));
+  /** An expense as version 17 wrote it: no supplier, no days, rate 0 for § 13b */
+  const expenseV17 = (taxTreatment: string, vatRate: number): Record<string, unknown> => {
+    const raw = asV17(makeExpense({ date: '2026-10-16', supplier: 'Apple Distribution International', supplierId: null, reference: '', gross: cents(9_900), taxTreatment: 'domestic', vatRate: STANDARD_RATE, serviceDate: null, invoiceDate: null, category: '', accountId: null, note: '' }));
+    delete raw['supplierId'];
+    delete raw['serviceDate'];
+    delete raw['invoiceDate'];
+    return { ...raw, taxTreatment, vatRate };
+  };
+
+  it('an expense of version 17 has no supplier contact and no days; the day of the payment stands for them as before', () => {
+    expect(migrate('expense', expenseV17('domestic', 1_900))).toMatchObject({ supplierId: null, serviceDate: null, invoiceDate: null, vatRate: 1_900, schemaVersion: SCHEMA_VERSION });
+  });
+
+  it('an expense with § 13b gets the standard rate it was computed with, so its advance return does not change', () => {
+    expect(migrate('expense', expenseV17('euReverseCharge', 0)).vatRate).toBe(1_900);
+    expect(migrate('expense', expenseV17('thirdCountry', 0)).vatRate).toBe(1_900);
+    // an expense without VAT, and a domestic one at the zero rate, keep their rate
+    expect(migrate('expense', expenseV17('noVat', 0)).vatRate).toBe(0);
+    expect(migrate('expense', expenseV17('domestic', 0)).vatRate).toBe(0);
+  });
+
+  it('the supplier, the days and the rate are read with their checks', () => {
+    const raw = { ...expenseV17('thirdCountry', 700), supplierId: supplier.id, serviceDate: '2026-09-20', invoiceDate: '2026-10-05', schemaVersion: 18 };
+    expect(migrate('expense', raw)).toMatchObject({ supplierId: supplier.id, serviceDate: '2026-09-20', invoiceDate: '2026-10-05', vatRate: 700 });
+    for (const bad of [{ supplierId: '__proto__' }, { supplierId: '../x' }, { serviceDate: '2026-02-30' }, { invoiceDate: 'gestern' }, { vatRate: 1234 }]) {
+      expect(() => migrate('expense', { ...raw, ...bad }), JSON.stringify(bad)).toThrow(InvalidFileError);
+    }
+  });
+
+  it('the files of the other kinds of version 17 stay as they are', () => {
+    const files = {
+      company: asV17(sampleCompany()),
+      contact: asV17(supplier),
+      item: asV17(makeItem(sampleItem())),
+      numbering: asV17({ range: 'invoice', counters: [{ key: '2026', last: 1 }], reservations: [] }),
+      document: asV17(makeInvoice(supplier.id, sampleCompany().bank.defaultAccountId, sampleInvoice(), null)),
+    };
+    for (const [kind, file] of Object.entries(files) as [keyof typeof files, Record<string, unknown>][]) {
+      expect(migrate(kind, file)).toEqual(asCurrent(kind, file));
+    }
+  });
+
+  it('an app that knows only version 17 refuses an expense of version 18, so it never drops its supplier or its days', () => {
+    expect(() => upgrade('expense', { ...expenseV17('euReverseCharge', 1_900), schemaVersion: 18 }, MIGRATIONS.expense, 17)).toThrow(NewerSchemaError);
   });
 });
 
@@ -365,7 +420,7 @@ describe('version 16 → 17: payouts, income without an invoice', () => {
       document: asV16(makeInvoice(payer.id, sampleCompany().bank.defaultAccountId, sampleInvoice(), null)),
     };
     for (const [kind, file] of Object.entries(files) as [keyof typeof files, Record<string, unknown>][]) {
-      expect(migrate(kind, file)).toEqual({ ...file, schemaVersion: SCHEMA_VERSION });
+      expect(migrate(kind, file)).toEqual(asCurrent(kind, file));
     }
   });
 
@@ -412,7 +467,7 @@ describe('version 15 → 16: the parts of the footer (F26)', () => {
       document: asV15(makeInvoice(makeContact(sampleContact()).id, sampleCompany().bank.defaultAccountId, sampleInvoice(), null)),
     };
     for (const [kind, raw] of Object.entries(files) as [keyof typeof files, Record<string, unknown>][]) {
-      expect(migrate(kind, raw)).toEqual({ ...raw, schemaVersion: SCHEMA_VERSION });
+      expect(migrate(kind, raw)).toEqual(asCurrent(kind, raw));
     }
   });
 
@@ -458,7 +513,7 @@ describe('version 14 → 15: receipts of expenses', () => {
       numbering: asV14({ range: 'invoice', counters: [{ key: '2026', last: 1 }], reservations: [] }),
     };
     for (const [kind, raw] of Object.entries(files) as [keyof typeof files, Record<string, unknown>][]) {
-      expect(migrate(kind, raw)).toEqual({ ...raw, schemaVersion: SCHEMA_VERSION });
+      expect(migrate(kind, raw)).toEqual(asCurrent(kind, raw));
     }
   });
 
@@ -485,7 +540,7 @@ describe('version 6 → 7: payments', () => {
       numbering: asV6({ range: 'invoice', counters: [{ key: '2026', last: 1 }], reservations: [] }),
     };
     for (const [kind, raw] of Object.entries(files) as [keyof typeof files, Record<string, unknown>][]) {
-      expect(migrate(kind, raw)).toEqual({ ...raw, schemaVersion: SCHEMA_VERSION });
+      expect(migrate(kind, raw)).toEqual(asCurrent(kind, raw));
     }
   });
 
@@ -526,7 +581,7 @@ describe('version 7 → 8: dunnings', () => {
       numbering: asV7({ range: 'invoice', counters: [{ key: '2026', last: 1 }], reservations: [] }),
     };
     for (const [kind, raw] of Object.entries(files) as [keyof typeof files, Record<string, unknown>][]) {
-      expect(migrate(kind, raw)).toEqual({ ...raw, schemaVersion: SCHEMA_VERSION });
+      expect(migrate(kind, raw)).toEqual(asCurrent(kind, raw));
     }
   });
 
@@ -558,7 +613,7 @@ describe('version 10 → 11: decisions of the customer on a quote (F21)', () => 
       numbering: asV10({ range: 'quote', counters: [{ key: '2026', last: 1 }], reservations: [] }),
     };
     for (const [kind, raw] of Object.entries(files) as [keyof typeof files, Record<string, unknown>][]) {
-      expect(migrate(kind, raw)).toEqual({ ...raw, schemaVersion: SCHEMA_VERSION });
+      expect(migrate(kind, raw)).toEqual(asCurrent(kind, raw));
     }
   });
 
@@ -631,7 +686,7 @@ describe('version 11 → 12: discounts on lines and on the document (F23)', () =
       quoteStatus: asV11(makeQuoteStatus(makeQuote(customerId, sampleQuote()).id, { decision: 'accepted', date: '2026-11-03' })),
     };
     for (const [kind, raw] of Object.entries(files) as [keyof typeof files, Record<string, unknown>][]) {
-      expect(migrate(kind, raw)).toEqual({ ...raw, schemaVersion: SCHEMA_VERSION });
+      expect(migrate(kind, raw)).toEqual(asCurrent(kind, raw));
     }
   });
 
@@ -674,7 +729,7 @@ describe('version 9 → 10: the numbers of contacts and items (F28)', () => {
       numbering: asV9({ range: 'invoice', counters: [{ key: '2026', last: 1 }], reservations: [] }),
     };
     for (const [kind, raw] of Object.entries(files) as [keyof typeof files, Record<string, unknown>][]) {
-      expect(migrate(kind, raw)).toEqual({ ...raw, schemaVersion: SCHEMA_VERSION });
+      expect(migrate(kind, raw)).toEqual(asCurrent(kind, raw));
     }
   });
 
@@ -732,7 +787,7 @@ describe('version 8 → 9: the language of the documents (F05)', () => {
       numbering: asV8({ range: 'invoice', counters: [{ key: '2026', last: 1 }], reservations: [] }),
     };
     for (const [kind, raw] of Object.entries(files) as [keyof typeof files, Record<string, unknown>][]) {
-      expect(migrate(kind, raw)).toEqual({ ...raw, schemaVersion: SCHEMA_VERSION });
+      expect(migrate(kind, raw)).toEqual(asCurrent(kind, raw));
     }
   });
 
@@ -743,11 +798,11 @@ describe('version 8 → 9: the language of the documents (F05)', () => {
 
 // Template for the next format change: write the step, test it here with `upgrade(kind, raw, steps, target)`,
 // then add it to MIGRATIONS and increase SCHEMA_VERSION.
-describe('migration template (version 17 → 18, not in use)', () => {
+describe('migration template (version 18 → 19, not in use)', () => {
   const steps: Migration[] = [
     ...MIGRATIONS.company,
     {
-      from: 17,
+      from: 18,
       up: (raw) => {
         const defaults = raw['invoiceDefaults'] as Record<string, unknown>;
         return { ...raw, invoiceDefaults: { ...defaults, example: ['a', 'b'] } };
@@ -756,13 +811,13 @@ describe('migration template (version 17 → 18, not in use)', () => {
   ];
 
   it('runs the step and sets the new version', () => {
-    const doc = upgrade('company', company(), steps, 18);
-    expect(doc['schemaVersion']).toBe(18);
+    const doc = upgrade('company', company(), steps, 19);
+    expect(doc['schemaVersion']).toBe(19);
     expect((doc['invoiceDefaults'] as Record<string, unknown>)['example']).toEqual(['a', 'b']);
   });
 
   it('runs every step from an older version', () => {
-    const doc = upgrade('company', companyV1(), steps, 18);
+    const doc = upgrade('company', companyV1(), steps, 19);
     expect((doc['bank'] as Record<string, unknown>)['defaultAccountId']).toBe(MIGRATED_ACCOUNT_ID);
     expect((doc['invoiceDefaults'] as Record<string, unknown>)['quotePattern']).toBe('AN-{YYYY}-{NNNN}');
     expect((doc['invoiceDefaults'] as Record<string, unknown>)['example']).toEqual(['a', 'b']);
@@ -770,10 +825,10 @@ describe('migration template (version 17 → 18, not in use)', () => {
 
   it('a kind whose format did not change gets an empty step', () => {
     const raw = company();
-    expect(upgrade('company', raw, [unchanged(17)], 18)).toEqual({ ...raw, schemaVersion: 18 });
+    expect(upgrade('company', raw, [unchanged(18)], 19)).toEqual({ ...raw, schemaVersion: 19 });
   });
 
   it('fails when a step is missing', () => {
-    expect(() => upgrade('company', company(), [], 18)).toThrow(InvalidFileError);
+    expect(() => upgrade('company', company(), [], 19)).toThrow(InvalidFileError);
   });
 });

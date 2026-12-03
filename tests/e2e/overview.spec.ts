@@ -10,6 +10,7 @@ test('the overview shows this year net: the expense without the VAT that comes b
   await page.getByRole('button', { name: 'Neue Ausgabe' }).click();
   await page.getByLabel('Lieferant').fill('Telekom');
   await page.getByLabel('Betrag in € (brutto)').fill('49,99');
+  await page.getByLabel('Umsatzsteuer auf dem Beleg').selectOption({ label: 'Deutsche Umsatzsteuer' });
   await page.getByRole('button', { name: 'Ausgabe speichern' }).click();
 
   await page.getByRole('button', { name: 'Übersicht' }).click();

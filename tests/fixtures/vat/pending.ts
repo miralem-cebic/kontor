@@ -25,17 +25,6 @@ export const pendingScenarios: PendingScenario[] = [
     unverified: ['Everything. Until answered the case is a manual booking with a warning.'],
   },
   {
-    id: '16-13b-month-boundary',
-    title: '§ 13b tax: the EU case follows the period of the performance, the non-EU case the invoice, at the latest the next month',
-    needs: 'fields for the day of the performance and the day of the invoice on an expense (the expense has only the day of the payment)',
-    reasoning:
-      'EU supplier: "entsteht die Steuer mit Ablauf des Voranmeldungszeitraums, in dem die Leistungen ausgeführt worden sind" (§ 13b Abs. 1). ' +
-      'Supplier abroad: "mit Ausstellung der Rechnung, spätestens jedoch mit Ablauf des der Ausführung der Leistung folgenden Kalendermonats" (§ 13b Abs. 2). ' +
-      'Example for the test: performed 20 September, invoice 5 October: EU -> September (Q3); non-EU -> October. Performed 20 September, no invoice until 15 November: non-EU -> October (end of the following month).',
-    sources: ['https://www.gesetze-im-internet.de/ustg_1980/__13b.html (Abs. 1 and Abs. 2 Eingangssatz)'],
-    unverified: [],
-  },
-  {
     id: '17-cash-basis-kz41-kz21',
     title: 'cash basis: Kz 41 and Kz 21 follow the performance, not the payment (§ 18b Satz 2)',
     needs: 'a decision on R1: ustva() puts every invoice of a cash-basis company into the period of its payments, Kz 41 and 21 included',

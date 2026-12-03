@@ -44,7 +44,7 @@ import {
 } from './types';
 
 /** Version of every file in the company folder. Increase it for every change of a file format (see migrations.ts). */
-export const SCHEMA_VERSION = 17;
+export const SCHEMA_VERSION = 18;
 
 export const nowIso = (): string => stampNow();
 
@@ -144,10 +144,10 @@ export function makeQuoteStatus(quoteId: DocumentId, content: { decision: QuoteD
 }
 
 /**
- * A new expense. Every field counts as changed at creation time. `accountId` is an active account of the company, checked
- * by the form (readExpense); the expense keeps it when the account is removed later.
+ * A new expense. Every field counts as changed at creation time. `accountId` and `supplierId` are an active account and a
+ * contact of the company, checked by the form (readExpense); the expense keeps them when they are removed later.
  */
-export function makeExpense(profile: Omit<ExpenseProfile, 'accountId'> & { accountId: AccountId | null }): ExpenseFile {
+export function makeExpense(profile: Omit<ExpenseProfile, 'accountId' | 'supplierId'> & { accountId: AccountId | null; supplierId: ContactId | null }): ExpenseFile {
   const at = nowIso();
   const fieldUpdatedAt: Partial<Record<ExpenseMergeableField, string>> = {};
   for (const f of EXPENSE_MERGEABLE_FIELDS) fieldUpdatedAt[f] = at;

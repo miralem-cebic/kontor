@@ -103,10 +103,13 @@ export const sampleItem = (over: Partial<ItemProfile> = {}): ItemProfile => ({
 export const sampleExpense = (over: Partial<ExpenseProfile> = {}): ExpenseProfile => ({
   date: '2026-10-28',
   supplier: 'Telekom',
+  supplierId: null,
   reference: '',
   gross: cents(4_999),
   taxTreatment: 'domestic',
   vatRate: basisPoints(1900),
+  serviceDate: null,
+  invoiceDate: null,
   category: 'Telefon',
   accountId: null,
   note: '',

@@ -302,10 +302,13 @@ export interface QuoteStatusFile {
 const EXPENSE_MERGEABLE: Record<keyof ExpenseProfile | 'receipt' | 'deletedAt', true> = {
   date: true,
   supplier: true,
+  supplierId: true,
   reference: true,
   gross: true,
   taxTreatment: true,
   vatRate: true,
+  serviceDate: true,
+  invoiceDate: true,
   category: true,
   accountId: true,
   note: true,
@@ -317,12 +320,14 @@ export type ExpenseMergeableField = keyof ExpenseProfile | 'receipt' | 'deletedA
 
 /**
  * expenses/<id>.json: what the business paid for (domain/expense.ts). Edited like an item; a removed expense stays in its
- * file and is hidden in the app. `accountId` is the account the money left; it may have been removed since.
+ * file and is hidden in the app. `accountId` is the account the money left and `supplierId` the contact of the supplier;
+ * either may have been removed since.
  */
-export interface ExpenseFile extends Omit<ExpenseProfile, 'accountId'> {
+export interface ExpenseFile extends Omit<ExpenseProfile, 'accountId' | 'supplierId'> {
   schemaVersion: number;
   id: ExpenseId;
   accountId: AccountId | null;
+  supplierId: ContactId | null;
   /** The receipt: a file in belege/<year>/ (type, size, SHA-256) or a link; null when there is none. Set by its own actions, merged field by field. */
   receipt: Receipt | null;
   createdAt: string;

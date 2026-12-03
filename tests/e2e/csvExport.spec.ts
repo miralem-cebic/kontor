@@ -38,6 +38,7 @@ test('a text that a spreadsheet could read as a formula is exported as text', as
   await page.getByRole('button', { name: 'Neue Ausgabe' }).click();
   await page.getByLabel('Lieferant').fill('=Telekom');
   await page.getByLabel('Betrag in € (brutto)').fill('10');
+  await page.getByLabel('Umsatzsteuer auf dem Beleg').selectOption({ label: 'Deutsche Umsatzsteuer' });
   await page.getByRole('button', { name: 'Ausgabe speichern' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Ausgabe von „=Telekom“ gespeichert' })).toBeVisible();
 

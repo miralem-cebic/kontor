@@ -13,7 +13,7 @@ import { byItemName } from '../domain/item';
 import { toDecimalString, type BasisPoints, type Cents } from '../domain/money';
 import { dueDate, invoiceTotals } from '../domain/invoice';
 import { documentTotals } from '../domain/document';
-import { expenseVat } from '../domain/expense';
+import { expenseVat, reverseChargeTax } from '../domain/expense';
 import { payoutNet, payoutVat } from '../domain/payout';
 import { t } from '../i18n';
 import { accountName, expenseTreatmentText, payoutTreatmentText, unitText } from '../lib/labels';
@@ -114,13 +114,30 @@ export function expensesTable(expenses: readonly ExpenseFile[], accounts: readon
       t('csv.expense.treatment'),
       t('csv.expense.vatRate'),
       t('csv.expense.vat'),
+      t('csv.expense.reverseChargeTax'),
+      t('csv.expense.serviceDate'),
+      t('csv.expense.invoiceDate'),
       t('csv.expense.account'),
       t('csv.expense.note'),
     ],
     rows: expenses
       .filter((e) => !e.deletedAt)
       .sort((a, b) => byDate(a, b) || a.supplier.localeCompare(b.supplier, 'de', { sensitivity: 'base' }))
-      .map((e) => [date(e.date), e.supplier, e.reference, e.category, amount(e.gross), expenseTreatmentText(e.taxTreatment), percent(e.vatRate), amount(expenseVat(e)), accountText(e.accountId), e.note]),
+      .map((e) => [
+        date(e.date),
+        e.supplier,
+        e.reference,
+        e.category,
+        amount(e.gross),
+        expenseTreatmentText(e.taxTreatment),
+        percent(e.vatRate),
+        amount(expenseVat(e)),
+        amount(reverseChargeTax(e)),
+        e.serviceDate === null ? '' : date(e.serviceDate),
+        e.invoiceDate === null ? '' : date(e.invoiceDate),
+        accountText(e.accountId),
+        e.note,
+      ]),
   };
 }
 

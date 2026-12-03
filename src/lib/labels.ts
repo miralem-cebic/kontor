@@ -18,7 +18,7 @@ import type { QuoteProblem } from '../domain/quote';
 import type { UnitCode } from '../domain/units';
 import { minMultiplierPercent } from '../domain/tax/tradeTax';
 import { currentLang, t, tIn, type Lang, type MessageKey } from '../i18n';
-import type { ExpenseTaxTreatment } from '../domain/expense';
+import type { ExpenseTaxTreatment, ExpenseWarning } from '../domain/expense';
 import type { PayoutTaxTreatment } from '../domain/payout';
 
 // Texts for codes from the domain and the data layer. Call them at render time, not at module load.
@@ -60,6 +60,8 @@ const PROBLEM_KEY: Record<FieldProblem, MessageKey> = {
   validUntil: 'problem.validUntil',
   periodEnd: 'problem.periodEnd',
   payerRemoved: 'payouts.problemPayerRemoved',
+  supplierRemoved: 'expenses.problemSupplierRemoved',
+  reverseChargeRate: 'expenses.problemReverseChargeRate',
   payerVatId: 'payouts.problemPayerVatId',
   vatForSmallBusiness: 'payouts.problemVatForSmallBusiness',
   smallBusinessOnly: 'payouts.problemSmallBusinessOnly',
@@ -172,6 +174,17 @@ export const payoutTreatmentExplanation = (v: PayoutTaxTreatment): string => t(P
 
 /** The VAT treatment of an expense in words, as the form and the CSV export show it */
 export const expenseTreatmentText = (v: ExpenseTaxTreatment): string => t(EXPENSE_TREATMENT_KEY[v]);
+
+const EXPENSE_WARNING_KEY: Record<ExpenseWarning, MessageKey> = {
+  supplierUnknown: 'expenses.warnSupplierUnknown',
+  supplierVatId: 'expenses.warnSupplierVatId',
+  supplierInGermany: 'expenses.warnSupplierInGermany',
+  supplierOutsideEu: 'expenses.warnSupplierOutsideEu',
+  supplierInEu: 'expenses.warnSupplierInEu',
+};
+
+/** A hint of the expense form about the supplier's contact against the treatment (#32) */
+export const expenseWarningText = (w: ExpenseWarning): string => t(EXPENSE_WARNING_KEY[w]);
 
 /** A discount in words: "10 %" or "20,00 €", or "no discount" */
 export const discountText = (d: Discount, lang: Lang): string => {

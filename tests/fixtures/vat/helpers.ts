@@ -90,15 +90,19 @@ export const paymentOf = (id: string, invoiceId: string, date: string, amount: n
 let expenseCounter = 0;
 
 /** A domestic expense with the VAT as its receipt shows it */
-export const domesticExpense = (date: string, grossAmount: number, vat: number): UstvaExpense => ({ id: `e${++expenseCounter}`, date, taxTreatment: 'domestic', gross: cents(grossAmount), vat: cents(vat), smallBusiness: false });
+export const domesticExpense = (date: string, grossAmount: number, vat: number): UstvaExpense => ({ id: `e${++expenseCounter}`, date, taxTreatment: 'domestic', gross: cents(grossAmount), vat: cents(vat), vatRate: R19, smallBusiness: false });
 
-/** An expense without German VAT on its receipt: the treatment says who owes the tax (§ 13b UStG) or that none is owed */
+/**
+ * An expense without German VAT on its receipt: the treatment says who owes the tax (§ 13b UStG, at 19 % unless `vatRate` says
+ * otherwise) or that none is owed. `date` is the day whose period takes the tax (`expenseTaxDate`).
+ */
 export const foreignExpense = (date: string, treatment: Exclude<UstvaExpense['taxTreatment'], 'domestic'>, grossAmount: number, over: Partial<UstvaExpense> = {}): UstvaExpense => ({
   id: `e${++expenseCounter}`,
   date,
   taxTreatment: treatment,
   gross: cents(grossAmount),
   vat: cents(0),
+  vatRate: treatment === 'noVat' ? R0 : R19,
   smallBusiness: false,
   ...over,
 });

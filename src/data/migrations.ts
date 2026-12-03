@@ -1,5 +1,6 @@
 import { DEFAULT_FOOTER_PARTS } from '../domain/company';
 import { DEFAULT_CONTACT_PATTERN, DEFAULT_ITEM_PATTERN, DEFAULT_QUOTE_PATTERN } from '../domain/numbering';
+import { STANDARD_RATE } from '../domain/vat';
 import { SCHEMA_VERSION } from './schema';
 import { InvalidRecordError, isRecord, validateCompany, validateContact, validateDocument, validateDunning, validateExpense, validateItem, validateNumbering, validatePayment, validatePayout, validateQuoteStatus, type Check } from './validate';
 import type { CompanyFile, ContactFile, DocumentFile, DunningFile, ExpenseFile, ItemFile, NumberingFile, PaymentFile, PayoutFile, QuoteStatusFile } from './types';
@@ -166,6 +167,26 @@ const snapshotFooterParts: Migration = {
 };
 
 /**
+ * Version 18 (#32): an expense names the contact of its supplier (none for the expenses of version 17) and, for § 13b UStG,
+ * the day of the service and of the invoice (none: the day of the payment stands for both, as it did). The rate of an
+ * expense for which the business owes the tax under § 13b becomes the rate of that tax: version 17 kept 0 there and computed
+ * the tax at the standard rate, so it gets the standard rate and its advance return does not change.
+ */
+const expenseTaxDetails: Migration = {
+  from: 17,
+  up: (raw) => {
+    const reverseCharge = raw['taxTreatment'] === 'euReverseCharge' || raw['taxTreatment'] === 'thirdCountry';
+    return {
+      ...raw,
+      supplierId: 'supplierId' in raw ? raw['supplierId'] : null,
+      serviceDate: 'serviceDate' in raw ? raw['serviceDate'] : null,
+      invoiceDate: 'invoiceDate' in raw ? raw['invoiceDate'] : null,
+      vatRate: reverseCharge && raw['vatRate'] === 0 ? STANDARD_RATE : raw['vatRate'],
+    };
+  },
+};
+
+/**
  * Version 15: an expense has a receipt, a file in belege/ or a link (null when there is none). The expenses of version 14
  * have none; the receipt is read with its checks like the rest of the expense.
  */
@@ -242,11 +263,13 @@ const snapshotLanguage: Migration = {
  * Version 16 lets a company choose the parts of the footer (F26): company.json gets `invoiceDefaults.footerParts`, and the
  * company in an issued document's snapshot gets it too; no other file changes.
  * Version 17 adds payouts, income without an invoice (payouts/), a new kind of file; no existing file changes.
+ * Version 18 gives expenses the contact of the supplier and, for § 13b UStG, the day of the service and of the invoice and the
+ * rate of the tax owed (#32); no other file changes.
  */
 export const MIGRATIONS: Record<FileKind, readonly Migration[]> = {
-  company: [severalAccounts, unchanged(2), unchanged(3), unchanged(4), quotePattern, unchanged(6), unchanged(7), unchanged(8), numberPatterns, unchanged(10), unchanged(11), unchanged(12), unchanged(13), unchanged(14), footerParts, unchanged(16)],
-  contact: [unchanged(1), unchanged(2), unchanged(3), unchanged(4), unchanged(5), unchanged(6), unchanged(7), contactLanguage, unchanged(9), unchanged(10), unchanged(11), unchanged(12), importBatch, unchanged(14), unchanged(15), unchanged(16)],
-  item: [unchanged(1), unchanged(2), unchanged(3), unchanged(4), unchanged(5), unchanged(6), unchanged(7), unchanged(8), unchanged(9), unchanged(10), unchanged(11), unchanged(12), importBatch, unchanged(14), unchanged(15), unchanged(16)],
+  company: [severalAccounts, unchanged(2), unchanged(3), unchanged(4), quotePattern, unchanged(6), unchanged(7), unchanged(8), numberPatterns, unchanged(10), unchanged(11), unchanged(12), unchanged(13), unchanged(14), footerParts, unchanged(16), unchanged(17)],
+  contact: [unchanged(1), unchanged(2), unchanged(3), unchanged(4), unchanged(5), unchanged(6), unchanged(7), contactLanguage, unchanged(9), unchanged(10), unchanged(11), unchanged(12), importBatch, unchanged(14), unchanged(15), unchanged(16), unchanged(17)],
+  item: [unchanged(1), unchanged(2), unchanged(3), unchanged(4), unchanged(5), unchanged(6), unchanged(7), unchanged(8), unchanged(9), unchanged(10), unchanged(11), unchanged(12), importBatch, unchanged(14), unchanged(15), unchanged(16), unchanged(17)],
   document: [
     unchanged(1),
     unchanged(2),
@@ -264,13 +287,14 @@ export const MIGRATIONS: Record<FileKind, readonly Migration[]> = {
     unchanged(14),
     snapshotFooterParts,
     unchanged(16),
+    unchanged(17),
   ],
-  numbering: [unchanged(1), unchanged(2), unchanged(3), unchanged(4), unchanged(5), unchanged(6), unchanged(7), unchanged(8), unchanged(9), unchanged(10), unchanged(11), unchanged(12), unchanged(13), unchanged(14), unchanged(15), unchanged(16)],
-  payment: [unchanged(1), unchanged(2), unchanged(3), unchanged(4), unchanged(5), unchanged(6), unchanged(7), unchanged(8), unchanged(9), unchanged(10), unchanged(11), unchanged(12), unchanged(13), unchanged(14), unchanged(15), unchanged(16)],
-  dunning: [unchanged(1), unchanged(2), unchanged(3), unchanged(4), unchanged(5), unchanged(6), unchanged(7), unchanged(8), unchanged(9), unchanged(10), unchanged(11), unchanged(12), unchanged(13), unchanged(14), unchanged(15), unchanged(16)],
-  quoteStatus: [unchanged(1), unchanged(2), unchanged(3), unchanged(4), unchanged(5), unchanged(6), unchanged(7), unchanged(8), unchanged(9), unchanged(10), unchanged(11), unchanged(12), unchanged(13), unchanged(14), unchanged(15), unchanged(16)],
-  expense: [unchanged(1), unchanged(2), unchanged(3), unchanged(4), unchanged(5), unchanged(6), unchanged(7), unchanged(8), unchanged(9), unchanged(10), unchanged(11), unchanged(12), unchanged(13), expenseReceipt, unchanged(15), unchanged(16)],
-  payout: [unchanged(1), unchanged(2), unchanged(3), unchanged(4), unchanged(5), unchanged(6), unchanged(7), unchanged(8), unchanged(9), unchanged(10), unchanged(11), unchanged(12), unchanged(13), unchanged(14), unchanged(15), unchanged(16)],
+  numbering: [unchanged(1), unchanged(2), unchanged(3), unchanged(4), unchanged(5), unchanged(6), unchanged(7), unchanged(8), unchanged(9), unchanged(10), unchanged(11), unchanged(12), unchanged(13), unchanged(14), unchanged(15), unchanged(16), unchanged(17)],
+  payment: [unchanged(1), unchanged(2), unchanged(3), unchanged(4), unchanged(5), unchanged(6), unchanged(7), unchanged(8), unchanged(9), unchanged(10), unchanged(11), unchanged(12), unchanged(13), unchanged(14), unchanged(15), unchanged(16), unchanged(17)],
+  dunning: [unchanged(1), unchanged(2), unchanged(3), unchanged(4), unchanged(5), unchanged(6), unchanged(7), unchanged(8), unchanged(9), unchanged(10), unchanged(11), unchanged(12), unchanged(13), unchanged(14), unchanged(15), unchanged(16), unchanged(17)],
+  quoteStatus: [unchanged(1), unchanged(2), unchanged(3), unchanged(4), unchanged(5), unchanged(6), unchanged(7), unchanged(8), unchanged(9), unchanged(10), unchanged(11), unchanged(12), unchanged(13), unchanged(14), unchanged(15), unchanged(16), unchanged(17)],
+  expense: [unchanged(1), unchanged(2), unchanged(3), unchanged(4), unchanged(5), unchanged(6), unchanged(7), unchanged(8), unchanged(9), unchanged(10), unchanged(11), unchanged(12), unchanged(13), expenseReceipt, unchanged(15), unchanged(16), expenseTaxDetails],
+  payout: [unchanged(1), unchanged(2), unchanged(3), unchanged(4), unchanged(5), unchanged(6), unchanged(7), unchanged(8), unchanged(9), unchanged(10), unchanged(11), unchanged(12), unchanged(13), unchanged(14), unchanged(15), unchanged(16), unchanged(17)],
 };
 
 export class NewerSchemaError extends Error {

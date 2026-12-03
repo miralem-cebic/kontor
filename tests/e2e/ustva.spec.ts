@@ -10,6 +10,7 @@ test('the advance VAT return: the period, the due date, the input tax of an expe
   await page.getByRole('button', { name: 'Neue Ausgabe' }).click();
   await page.getByLabel('Lieferant').fill('Telekom');
   await page.getByLabel('Betrag in € (brutto)').fill('119,00');
+  await page.getByLabel('Umsatzsteuer auf dem Beleg').selectOption({ label: 'Deutsche Umsatzsteuer' });
   await page.getByRole('button', { name: 'Ausgabe speichern' }).click();
 
   await page.getByRole('button', { name: 'Steuern' }).click();

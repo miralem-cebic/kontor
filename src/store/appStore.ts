@@ -319,9 +319,14 @@ function accountIdOf(id: string | null): AccountId | null {
   return get().company?.bank.accounts.find((a) => a.id === id)?.id ?? null;
 }
 
+/** The supplier among the contacts as its own ID; like an account, a removed contact is still found */
+function supplierIdOf(id: string | null): ContactId | null {
+  return id === null ? null : contactIdOf(id);
+}
+
 /** A new expense from a checked profile (the form's draft is never stored). Returns its ID. */
 export function addExpense(profile: ExpenseProfile): ExpenseId {
-  const expense = makeExpense({ ...profile, accountId: accountIdOf(profile.accountId) });
+  const expense = makeExpense({ ...profile, accountId: accountIdOf(profile.accountId), supplierId: supplierIdOf(profile.supplierId) });
   putExpense(expense);
   return expense.id;
 }
@@ -329,7 +334,7 @@ export function addExpense(profile: ExpenseProfile): ExpenseId {
 export function updateExpense(id: ExpenseId, profile: ExpenseProfile) {
   const current = get().expenses.get(id);
   if (!current || current.deletedAt) return;
-  const next = withChanges<ExpenseMergeableField, ExpenseFile>(current, { ...profile, accountId: accountIdOf(profile.accountId) });
+  const next = withChanges<ExpenseMergeableField, ExpenseFile>(current, { ...profile, accountId: accountIdOf(profile.accountId), supplierId: supplierIdOf(profile.supplierId) });
   if (next !== current) putExpense(next);
 }
 

@@ -4,13 +4,33 @@ import { Icon } from '../../components/Icon';
 import { ExportCsvButton } from '../export/ExportCsvButton';
 import type { ExpenseId } from '../../data/ids';
 import type { ExpenseFile } from '../../data/types';
-import { isoDateOf } from '../../domain/dates';
-import { draftFromExpense, emptyExpenseDraft, EXPENSE_LIMITS, EXPENSE_TAX_TREATMENTS, expenseMatches, expenseVat, readExpense, type ExpenseDraft, type ExpenseField, type ExpenseFieldError, type ExpenseTaxTreatment } from '../../domain/expense';
-import { formatCents, formatRate } from '../../domain/money';
+import { byContactName } from '../../domain/contact';
+import { isIsoDate, isoDateOf } from '../../domain/dates';
+import {
+  draftFromExpense,
+  emptyExpenseDraft,
+  EXPENSE_LIMITS,
+  EXPENSE_TAX_TREATMENTS,
+  expenseMatches,
+  expenseTaxDate,
+  expenseTaxEffect,
+  expenseVat,
+  expenseWarnings,
+  isReverseCharge,
+  readExpense,
+  REVERSE_CHARGE_RATES,
+  type ExpenseDraft,
+  type ExpenseField,
+  type ExpenseFieldError,
+  type ExpenseTaxTreatment,
+} from '../../domain/expense';
+import { cents, formatCents, formatRate, parseCents } from '../../domain/money';
 import { VAT_RATES } from '../../domain/vat';
 import { currentLang, t } from '../../i18n';
-import { accountDetail, accountName, expenseTreatmentText, fieldError } from '../../lib/labels';
+import { accountDetail, accountName, expenseTreatmentText, expenseWarningText, fieldError } from '../../lib/labels';
 import { addExpense, deleteExpense, showToast, updateExpense, useApp } from '../../store/appStore';
+import { payerCountry } from '../../app/ustva';
+import { smallBusinessOn } from '../../app/vatStatus';
 import { formatDate } from '../documents/common';
 import { ReceiptCard } from './ReceiptCard';
 
@@ -125,6 +145,8 @@ function ExpenseList({ onNew, onOpen }: { onNew: () => void; onOpen: (id: Expens
 
 function ExpenseEditor({ expense, onDone }: { expense: ExpenseFile | null; onDone: () => void }) {
   const company = useApp((s) => s.company);
+  const contacts = useApp((s) => s.contacts);
+  const documents = useApp((s) => s.documents);
   const lang = currentLang();
   const accounts = company?.bank.accounts ?? [];
   const activeAccounts = accounts.filter((a) => !a.deletedAt);
@@ -136,7 +158,15 @@ function ExpenseEditor({ expense, onDone }: { expense: ExpenseFile | null; onDon
 
   useEffect(() => heading.current?.focus(), []);
 
-  const check = (d: ExpenseDraft) => readExpense(d, lang, activeAccounts.map((a) => a.id));
+  // the suppliers among the active contacts; the expense's own contact stays selectable when it is gone, and the check then asks for another
+  const suppliers = [...contacts.values()].filter((c) => c.roles.supplier && !c.deletedAt);
+  const check = (d: ExpenseDraft) =>
+    readExpense(
+      d,
+      lang,
+      activeAccounts.map((a) => a.id),
+      suppliers.map((c) => c.id),
+    );
   const set = (patch: Partial<ExpenseDraft>) => {
     const next = { ...draft, ...patch };
     setDraft(next);
@@ -147,9 +177,23 @@ function ExpenseEditor({ expense, onDone }: { expense: ExpenseFile | null; onDon
   };
   const e = (f: ExpenseField) => fieldError(errors, f);
 
-  // the VAT inside the gross amount, shown under the amount as soon as the amount can be read
-  const preview = check(draft);
-  const vatHint = preview.ok && preview.value.taxTreatment === 'domestic' ? t('expenses.grossHintVat', { vat: formatCents(expenseVat(preview.value), lang) }) : t('expenses.grossHint');
+  // what the treatment means, shown as soon as the amount can be read (#32): the VAT inside a domestic amount, the tax owed under
+  // § 13b with the day it arises, and for a small business on that day that it deducts nothing and, for § 13b, files a return
+  const typed = parseCents(draft.gross, lang);
+  const amount = typed !== null && typed > 0 ? typed : null;
+  const treatment = draft.taxTreatment === '' ? null : draft.taxTreatment;
+  const dateOrNull = (v: string) => (isIsoDate(v) ? v : null);
+  const taxDate = treatment && isIsoDate(draft.date) ? expenseTaxDate({ date: draft.date, taxTreatment: treatment, serviceDate: dateOrNull(draft.serviceDate), invoiceDate: dateOrNull(draft.invoiceDate) }) : null;
+  const smallOnTaxDate = company && taxDate ? smallBusinessOn(company, documents.values())(taxDate) : company?.tax.vat.kind === 'smallBusiness';
+  const effect = treatment && amount !== null ? expenseTaxEffect({ gross: amount, taxTreatment: treatment, vatRate: draft.vatRate }, smallOnTaxDate) : null;
+  const vatHint =
+    treatment === 'domestic' && amount !== null
+      ? smallOnTaxDate
+        ? t('expenses.grossHintSmallBusiness')
+        : t('expenses.grossHintVat', { vat: formatCents(expenseVat({ gross: amount, taxTreatment: treatment, vatRate: draft.vatRate }), lang) })
+      : t('expenses.grossHint');
+  const supplierContact = draft.supplierId ? [...contacts.values()].find((c) => c.id === draft.supplierId) : undefined;
+  const warnings = treatment ? expenseWarnings({ taxTreatment: treatment }, supplierContact ? { country: payerCountry(supplierContact), vatId: supplierContact.vatId } : null) : [];
 
   const save = () => {
     const r = check(draft);
@@ -175,8 +219,25 @@ function ExpenseEditor({ expense, onDone }: { expense: ExpenseFile | null; onDon
     onDone();
   };
 
-  const treatmentOptions = EXPENSE_TAX_TREATMENTS.map((v) => ({ value: v, label: expenseTreatmentText(v) }));
+  const treatmentOptions: { value: ExpenseTaxTreatment | ''; label: string }[] = [{ value: '', label: t('expenses.taxTreatmentChoose') }, ...EXPENSE_TAX_TREATMENTS.map((v) => ({ value: v, label: expenseTreatmentText(v) }))];
   const rateOptions = VAT_RATES.map((r) => ({ value: String(r), label: formatRate(r, lang) }));
+  const reverseChargeRateOptions = REVERSE_CHARGE_RATES.map((r) => ({ value: String(r), label: formatRate(r, lang) }));
+  const supplierOptions = [
+    { value: '', label: t('expenses.supplierContactNone') },
+    ...[...contacts.values()]
+      .filter((c) => (c.roles.supplier && !c.deletedAt) || c.id === draft.supplierId)
+      .sort(byContactName)
+      .map((c) => ({ value: c.id as string, label: c.deletedAt || !c.roles.supplier ? t('expenses.supplierContactGone', { name: c.name }) : c.name })),
+  ];
+  const pickSupplier = (supplierId: string) => {
+    const picked = [...contacts.values()].find((c) => c.id === supplierId);
+    // the name of the picked contact goes into the supplier field, where the person sees it and can change it
+    set(picked ? { supplierId, supplier: picked.name } : { supplierId });
+  };
+  const pickRate = (v: string) => {
+    const vatRate = VAT_RATES.find((r) => String(r) === v);
+    if (vatRate !== undefined) set({ vatRate });
+  };
   // a removed account stays selectable, so that the expense shows it; the check then asks for another one
   const accountOptions = [
     { value: '', label: t('expenses.accountNone') },
@@ -210,25 +271,57 @@ function ExpenseEditor({ expense, onDone }: { expense: ExpenseFile | null; onDon
               <TextField className="w-date" type="date" label={t('expenses.date')} hint={t('expenses.dateHint')} value={draft.date} onChange={(date) => set({ date })} error={e('date')} required />
               <TextField label={t('expenses.gross')} hint={vatHint} value={draft.gross} onChange={(gross) => set({ gross })} error={e('gross')} required inputMode="decimal" maxLength={20} />
             </Row>
-            <TextField label={t('expenses.supplier')} hint={t('expenses.supplierHint')} value={draft.supplier} onChange={(supplier) => set({ supplier })} error={e('supplier')} required maxLength={EXPENSE_LIMITS.supplier} />
+            <Row>
+              <TextField label={t('expenses.supplier')} hint={t('expenses.supplierHint')} value={draft.supplier} onChange={(supplier) => set({ supplier })} error={e('supplier')} required maxLength={EXPENSE_LIMITS.supplier} />
+              <SelectField label={t('expenses.supplierContact')} hint={t('expenses.supplierContactHint')} value={draft.supplierId} options={supplierOptions} onChange={pickSupplier} error={e('supplierId')} />
+            </Row>
             <Row>
               <TextField className="w-num" label={t('expenses.reference')} hint={t('expenses.referenceHint')} value={draft.reference} onChange={(reference) => set({ reference })} error={e('reference')} maxLength={EXPENSE_LIMITS.reference} />
               <TextField label={t('expenses.category')} hint={t('expenses.categoryHint')} value={draft.category} onChange={(category) => set({ category })} error={e('category')} maxLength={EXPENSE_LIMITS.category} />
             </Row>
             <Row>
-              <SelectField<ExpenseTaxTreatment> label={t('expenses.taxTreatment')} hint={t('expenses.taxTreatmentHint')} value={draft.taxTreatment} options={treatmentOptions} onChange={(taxTreatment) => set({ taxTreatment })} />
-              {draft.taxTreatment === 'domestic' && (
-                <SelectField
-                  label={t('expenses.vatRate')}
-                  value={String(draft.vatRate)}
-                  options={rateOptions}
-                  onChange={(v) => {
-                    const vatRate = VAT_RATES.find((r) => String(r) === v);
-                    if (vatRate !== undefined) set({ vatRate });
-                  }}
-                />
+              <SelectField<ExpenseTaxTreatment | ''>
+                label={t('expenses.taxTreatment')}
+                hint={t('expenses.taxTreatmentHint')}
+                value={draft.taxTreatment}
+                options={treatmentOptions}
+                onChange={(taxTreatment) => set({ taxTreatment })}
+                error={e('taxTreatment')}
+                required
+              />
+              {treatment === 'domestic' && <SelectField label={t('expenses.vatRate')} value={String(draft.vatRate)} options={rateOptions} onChange={pickRate} />}
+              {treatment && isReverseCharge(treatment) && (
+                <SelectField label={t('expenses.reverseChargeRate')} hint={t('expenses.reverseChargeRateHint')} value={String(draft.vatRate)} options={reverseChargeRateOptions} onChange={pickRate} error={e('vatRate')} />
               )}
             </Row>
+            <details className="expense-flow">
+              <summary>{t('expenses.flowTitle')}</summary>
+              <ul>
+                <li>{t('expenses.flowDomestic')}</li>
+                <li>{t('expenses.flowEu')}</li>
+                <li>{t('expenses.flowThirdCountry')}</li>
+                <li>{t('expenses.flowNoVat')}</li>
+              </ul>
+              <p>{t('expenses.flowNote')}</p>
+            </details>
+            {treatment && isReverseCharge(treatment) && (
+              <Row>
+                <TextField className="w-date" type="date" label={t('expenses.serviceDate')} hint={t('expenses.serviceDateHint')} value={draft.serviceDate} onChange={(serviceDate) => set({ serviceDate })} error={e('serviceDate')} />
+                <TextField className="w-date" type="date" label={t('expenses.invoiceDate')} hint={t('expenses.invoiceDateHint')} value={draft.invoiceDate} onChange={(invoiceDate) => set({ invoiceDate })} error={e('invoiceDate')} />
+              </Row>
+            )}
+            {effect && effect.owed > 0 && (
+              <p className="note" role="note">
+                <span>{t(effect.returnRequired ? 'expenses.owedSmallBusiness' : 'expenses.owedRegular', { tax: formatCents(effect.owed, lang), rate: formatRate(draft.vatRate, lang), base: formatCents(amount ?? cents(0), lang) })}</span>
+                {taxDate && <span>{t('expenses.owedArises', { date: formatDate(taxDate) })}</span>}
+                {effect.returnRequired && <strong>{t('expenses.returnRequired')}</strong>}
+              </p>
+            )}
+            {warnings.map((w) => (
+              <p key={w} className="note warn" role="alert">
+                {expenseWarningText(w)}
+              </p>
+            ))}
             <SelectField label={t('expenses.account')} value={draft.accountId} options={accountOptions} onChange={(accountId) => set({ accountId })} error={e('accountId')} />
             <TextArea label={t('expenses.note')} value={draft.note} onChange={(note) => set({ note })} error={e('note')} maxLength={EXPENSE_LIMITS.note} />
           </section>

@@ -95,8 +95,9 @@ describe('ustvaTable', () => {
     const lines = text.split('\r\n');
     expect(lines[0]).toBe('Kennzahl;Beschreibung;Bemessungsgrundlage (volle Euro);Bemessungsgrundlage (genau);Steuer');
     expect(lines[1]).toMatch(/^81;.*;1062;1062,50;201,88$/);
-    // header, 81, 86, 66, 83 and the empty piece after the last line break
-    expect(lines).toHaveLength(6);
+    // header, 81, 86, 66, 83, the line that says what the file is (#35) and the empty piece after the last line break
+    expect(lines).toHaveLength(7);
+    expect(lines[5]).toBe(';Ausfüllhilfe und Schätzung aus deinen Daten in kontor, keine Steuerberatung.;;;');
   });
 });
 
@@ -260,7 +261,7 @@ describe('expenses with reverse charge (#34)', () => {
     const regular = ustvaTable(buildUstva(COMPANY, docs(), none, expensesOf(fee), OCT)!);
     expect(regular.rows.map((row) => row[0])).toContain('46 / 47');
     const small = ustvaTable(buildUstva(smallNow, docs(), none, expensesOf(fee), OCT)!);
-    expect(small.rows.map((row) => row[0])).toEqual(['46 / 47', '83']);
+    expect(small.rows.map((row) => row[0])).toEqual(['46 / 47', '83', '']);
   });
 });
 

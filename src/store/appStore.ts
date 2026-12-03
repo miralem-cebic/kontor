@@ -226,11 +226,28 @@ function putContact(contact: ContactFile) {
   set((s) => ({ contacts: new Map(s.contacts).set(contact.id, contact) }));
 }
 
+/** Several contacts in one store update: the collection is copied once, not once per contact (#91) */
+function putContacts(list: readonly ContactFile[]) {
+  if (list.length === 0) return;
+  set((s) => {
+    const contacts = new Map(s.contacts);
+    for (const c of list) contacts.set(c.id, c);
+    return { contacts };
+  });
+}
+
 /** A new contact from a checked profile (the form's draft is never stored). `importBatchId`: the import it comes from, if any. Returns its ID. */
 export function addContact(profile: ContactProfile, importBatchId: ImportBatchId | null = null): ContactId {
   const contact = makeContact(profile, importBatchId);
   putContact(contact);
   return contact.id;
+}
+
+/** New contacts from checked profiles, as one store update (an import). Returns their IDs. */
+export function addContacts(profiles: readonly ContactProfile[], importBatchId: ImportBatchId | null = null): ContactId[] {
+  const contacts = profiles.map((p) => makeContact(p, importBatchId));
+  putContacts(contacts);
+  return contacts.map((c) => c.id);
 }
 
 export function updateContact(id: ContactId, profile: ContactProfile) {
@@ -248,11 +265,12 @@ export function deleteContact(id: ContactId) {
   putContact(withChanges<ContactMergeableField, ContactFile>(current, { deletedAt: at }, at));
 }
 
-/** Takes back an import: every contact of the batch is removed (a soft delete). Returns how many were removed. */
+/** Takes back an import: every contact of the batch is removed (a soft delete), in one store update. Returns how many were removed. */
 export function undoContactImport(batch: ImportBatchId): number {
-  const ids = [...get().contacts.values()].filter((c) => c.importBatchId === batch && !c.deletedAt).map((c) => c.id);
-  for (const id of ids) deleteContact(id);
-  return ids.length;
+  const at = nowIso();
+  const removed = [...get().contacts.values()].filter((c) => c.importBatchId === batch && !c.deletedAt).map((c) => withChanges<ContactMergeableField, ContactFile>(c, { deletedAt: at }, at));
+  putContacts(removed);
+  return removed.length;
 }
 
 /** Like `integrateWrittenCompany`, for one contact */
@@ -268,11 +286,28 @@ function putItem(item: ItemFile) {
   set((s) => ({ items: new Map(s.items).set(item.id, item) }));
 }
 
+/** Several items in one store update, like `putContacts` (#91) */
+function putItems(list: readonly ItemFile[]) {
+  if (list.length === 0) return;
+  set((s) => {
+    const items = new Map(s.items);
+    for (const i of list) items.set(i.id, i);
+    return { items };
+  });
+}
+
 /** A new item from a checked profile (the form's draft is never stored). `importBatchId`: the import it comes from, if any. Returns its ID. */
 export function addItem(profile: ItemProfile, importBatchId: ImportBatchId | null = null): ItemId {
   const item = makeItem(profile, importBatchId);
   putItem(item);
   return item.id;
+}
+
+/** New items from checked profiles, as one store update (an import). Returns their IDs. */
+export function addItems(profiles: readonly ItemProfile[], importBatchId: ImportBatchId | null = null): ItemId[] {
+  const items = profiles.map((p) => makeItem(p, importBatchId));
+  putItems(items);
+  return items.map((i) => i.id);
 }
 
 export function updateItem(id: ItemId, profile: ItemProfile) {
@@ -290,11 +325,12 @@ export function deleteItem(id: ItemId) {
   putItem(withChanges<ItemMergeableField, ItemFile>(current, { deletedAt: at }, at));
 }
 
-/** Takes back an import: every item of the batch is removed (a soft delete). Returns how many were removed. */
+/** Takes back an import: every item of the batch is removed (a soft delete), in one store update. Returns how many were removed. */
 export function undoItemImport(batch: ImportBatchId): number {
-  const ids = [...get().items.values()].filter((i) => i.importBatchId === batch && !i.deletedAt).map((i) => i.id);
-  for (const id of ids) deleteItem(id);
-  return ids.length;
+  const at = nowIso();
+  const removed = [...get().items.values()].filter((i) => i.importBatchId === batch && !i.deletedAt).map((i) => withChanges<ItemMergeableField, ItemFile>(i, { deletedAt: at }, at));
+  putItems(removed);
+  return removed.length;
 }
 
 /** Like `integrateWrittenCompany`, for one item */

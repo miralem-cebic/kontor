@@ -180,6 +180,40 @@ describe('planItemRows', () => {
   });
 });
 
+describe('planning large files (#91)', () => {
+  const contactMapping = { name: 0, customerNumber: 1, email: 2 } as const;
+  const numbers = (prefix: string, n: number) => Array.from({ length: n }, (_, i) => `${prefix}-${String(i + 1).padStart(4, '0')}`);
+
+  it('plans 5,000 contacts without numbers against 5,000 taken numbers in under a second', () => {
+    const rows = Array.from({ length: 5_000 }, (_, i) => [`Kunde ${i}`, '', `k${i}@example.de`]);
+    const started = performance.now();
+    const plan = planContactRows(rows, contactMapping, 'K-{NNNN}', numbers('K', 5_000));
+    expect(performance.now() - started).toBeLessThan(1_000);
+    expect(plan.every((p) => p.outcome.ok)).toBe(true);
+    expect(plan.map((p) => (p.outcome.ok ? p.outcome.value.customerNumber : null)).slice(-2)).toEqual(['K-9999', 'K-10000']);
+  });
+
+  it('plans 5,000 items without numbers against 5,000 taken numbers in under a second', () => {
+    const rows = Array.from({ length: 5_000 }, (_, i) => [`Leistung ${i}`, '10,00']);
+    const started = performance.now();
+    const plan = planItemRows(rows, { name: 0, netPrice: 1 }, 'A-{NNNN}', numbers('A', 5_000), 'de', labelOf);
+    expect(performance.now() - started).toBeLessThan(1_000);
+    expect(plan.at(-1)?.outcome).toMatchObject({ ok: true, value: { number: 'A-10000' } });
+  });
+
+  it('a number of the pattern in an earlier row moves the next free number on; a number twice in the file is refused', () => {
+    const rows = [
+      ['Kunde A', 'K-0050', ''],
+      ['Kunde B', '', ''],
+      ['Kunde C', 'K-0050', ''],
+      ['Kunde D', 'X-0900', ''],
+      ['Kunde E', '', ''],
+    ];
+    const plan = planContactRows(rows, contactMapping, 'K-{NNNN}', ['K-0001']);
+    expect(plan.map((p) => (p.outcome.ok ? p.outcome.value.customerNumber : null))).toEqual(['K-0050', 'K-0051', null, 'X-0900', 'K-0052']);
+  });
+});
+
 describe('batchesOf', () => {
   it('lists the imports that still have records, newest first, with how many records each has', () => {
     const records = [

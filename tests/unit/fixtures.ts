@@ -157,6 +157,10 @@ export const sampleQuote = (over: Partial<QuoteContent> = {}): QuoteContent => (
 export const sampleInvoice = (over: Partial<InvoiceContent> = {}): InvoiceContent => ({
   date: '2026-10-31',
   service: { kind: 'period', start: '2026-10-01', end: '2026-10-31' },
+  serviceTime: null,
+  serviceLocation: '',
+  ticketNumber: '',
+  participant: '',
   paymentTermDays: 14,
   taxTreatment: 'standard',
   orderReference: 'PO-4711',

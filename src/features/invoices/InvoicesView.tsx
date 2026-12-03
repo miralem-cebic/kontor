@@ -342,6 +342,7 @@ function InvoiceEditor({ company, invoice, quote, copyOf, start, onDone }: Edito
     });
   const sections: JumpSection[] = [
     { id: 'invoice-sec-head', title: t('invoices.sectionInvoice'), icon: 'invoice' },
+    { id: 'invoice-sec-event', title: t('invoices.sectionEvent'), icon: 'building' },
     { id: 'invoice-sec-lines', title: t('lines.title'), icon: 'item' },
     { id: 'invoice-sec-tax', title: t('invoices.sectionTax'), icon: 'tax' } as const,
     { id: 'invoice-sec-payment', title: t('invoices.sectionPayment'), icon: 'expense' },
@@ -462,6 +463,51 @@ function InvoiceEditor({ company, invoice, quote, copyOf, start, onDone }: Edito
               <TextField label={t('invoices.leitwegId')} hint={t('invoices.leitwegIdHint')} value={draft.leitwegId} onChange={(leitwegId) => set({ leitwegId })} error={e('leitwegId')} maxLength={INVOICE_LIMITS.leitwegId} />
             </Row>
             <TextArea label={t('documents.introText')} hint={t('documents.introTextHint')} value={draft.introText} onChange={(introText) => set({ introText })} error={e('introText')} maxLength={INVOICE_LIMITS.text} />
+          </section>
+
+          <section className="card" id="invoice-sec-event" aria-labelledby="invoice-event">
+            <h2 id="invoice-event" tabIndex={-1}>
+              {t('invoices.sectionEvent')}
+            </h2>
+            <p className="f-hint">{t('invoices.eventHint')}</p>
+            <Row>
+              <TextField
+                className="w-time"
+                type="time"
+                label={t('invoices.serviceStartTime')}
+                value={draft.serviceStartTime}
+                onChange={(serviceStartTime) => set({ serviceStartTime })}
+                error={e('serviceStartTime')}
+              />
+              <TextField
+                className="w-time"
+                type="time"
+                label={t('invoices.serviceEndTime')}
+                hint={draft.serviceKind === 'period' ? t('invoices.serviceEndTimeHint') : undefined}
+                value={draft.serviceEndTime}
+                onChange={(serviceEndTime) => set({ serviceEndTime })}
+                error={e('serviceEndTime')}
+              />
+            </Row>
+            <TextField
+              label={t('invoices.serviceLocation')}
+              hint={t('invoices.serviceLocationHint')}
+              value={draft.serviceLocation}
+              onChange={(serviceLocation) => set({ serviceLocation })}
+              error={e('serviceLocation')}
+              maxLength={INVOICE_LIMITS.serviceLocation}
+            />
+            <Row>
+              <TextField label={t('invoices.ticketNumber')} value={draft.ticketNumber} onChange={(ticketNumber) => set({ ticketNumber })} error={e('ticketNumber')} maxLength={INVOICE_LIMITS.ticketNumber} />
+              <TextField
+                label={t('invoices.participant')}
+                hint={t('invoices.participantHint')}
+                value={draft.participant}
+                onChange={(participant) => set({ participant })}
+                error={e('participant')}
+                maxLength={INVOICE_LIMITS.participant}
+              />
+            </Row>
           </section>
 
           <section className="card" id="invoice-sec-lines" aria-labelledby="invoice-lines">

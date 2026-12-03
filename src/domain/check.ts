@@ -42,6 +42,8 @@ export type FieldProblem =
   | 'dateInFuture'
   | 'validUntil'
   | 'periodEnd'
+  | 'time'
+  | 'timeEnd'
   | 'payerRemoved'
   | 'payerVatId'
   | 'vatForSmallBusiness'

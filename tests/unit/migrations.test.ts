@@ -34,8 +34,8 @@ const companyV1 = (): Record<string, unknown> => ({
 
 describe('migrate', () => {
   it('reads the current version', () => {
-    expect(SCHEMA_VERSION).toBe(18);
-    expect(migrate('company', company()).schemaVersion).toBe(18);
+    expect(SCHEMA_VERSION).toBe(19);
+    expect(migrate('company', company()).schemaVersion).toBe(19);
   });
 
   it('a file without version counts as version 1', () => {
@@ -365,6 +365,65 @@ describe('version 17 → 18: the supplier, the days and the rate of an expense w
 
   it('an app that knows only version 17 refuses an expense of version 18, so it never drops its supplier or its days', () => {
     expect(() => upgrade('expense', { ...expenseV17('euReverseCharge', 1_900), schemaVersion: 18 }, MIGRATIONS.expense, 17)).toThrow(NewerSchemaError);
+  });
+});
+
+describe('version 18 → 19: the time and place of the service, the ticket and the participant (F32)', () => {
+  const asV18 = (file: object) => ({ ...JSON.parse(JSON.stringify(file)), schemaVersion: 18 }) as Record<string, unknown>;
+  const customer = makeContact(sampleContact());
+  const accountId = sampleCompany().bank.defaultAccountId;
+  const draft = makeInvoice(customer.id, accountId, sampleInvoice(), null);
+  /** An invoice as version 18 wrote it: without the fields of an event */
+  const invoiceV18 = (inv: object = draft): Record<string, unknown> => {
+    const { serviceTime: _t, serviceLocation: _l, ticketNumber: _n, participant: _p, ...raw } = asV18(inv);
+    return raw;
+  };
+
+  it('an invoice of version 18 has no time, place, ticket or participant, and is otherwise the same', () => {
+    expect(migrate('document', invoiceV18())).toEqual({ ...draft, schemaVersion: SCHEMA_VERSION });
+  });
+
+  it('an issued invoice gets them empty too, and keeps its number, snapshot and PDF', () => {
+    const issued = { ...draft, issued: sampleIssued('RE-2026-0001') };
+    const migrated = migrate('document', invoiceV18(issued)) as InvoiceFile & { issued: IssuedInfo };
+    expect(migrated).toMatchObject({ serviceTime: null, serviceLocation: '', ticketNumber: '', participant: '' });
+    expect(migrated.issued).toEqual(issued.issued);
+  });
+
+  it('an invoice with them keeps them; a time that is not a time of day or a value too long is refused', () => {
+    const event = { serviceTime: { start: '09:00', end: '16:00' }, serviceLocation: 'Wertheim', ticketNumber: 'T-4711', participant: 'Max Muster' };
+    const raw = { ...asV18(draft), ...event, schemaVersion: SCHEMA_VERSION };
+    expect(migrate('document', raw)).toMatchObject(event);
+    expect(migrate('document', { ...raw, serviceTime: { start: '19:30', end: '' } }).kind).toBe('invoice');
+    for (const bad of [
+      { serviceTime: { start: '25:00', end: '' } },
+      { serviceTime: { start: '', end: '' } },
+      { serviceTime: { start: '09:00', end: '4 pm' } },
+      { serviceTime: '09:00' },
+      { serviceLocation: 'x'.repeat(201) },
+      { ticketNumber: 'x'.repeat(61) },
+      { participant: 'x'.repeat(201) },
+      { participant: null },
+    ]) {
+      expect(() => migrate('document', { ...raw, ...bad }), JSON.stringify(bad)).toThrow(InvalidFileError);
+    }
+  });
+
+  it('a quote and the files of the other kinds of version 18 stay as they are', () => {
+    const files = {
+      company: asV18(sampleCompany()),
+      contact: asV18(customer),
+      item: asV18(makeItem(sampleItem())),
+      numbering: asV18({ range: 'invoice', counters: [{ key: '2026', last: 1 }], reservations: [] }),
+      document: asV18(makeQuote(customer.id, sampleQuote())),
+    };
+    for (const [kind, file] of Object.entries(files) as [keyof typeof files, Record<string, unknown>][]) {
+      expect(migrate(kind, file)).toEqual({ ...file, schemaVersion: SCHEMA_VERSION });
+    }
+  });
+
+  it('an app that knows only version 18 refuses an invoice of version 19, so it never drops the details of an event', () => {
+    expect(() => upgrade('document', { ...draft, schemaVersion: 19 }, MIGRATIONS.document, 18)).toThrow(NewerSchemaError);
   });
 });
 
@@ -798,11 +857,11 @@ describe('version 8 → 9: the language of the documents (F05)', () => {
 
 // Template for the next format change: write the step, test it here with `upgrade(kind, raw, steps, target)`,
 // then add it to MIGRATIONS and increase SCHEMA_VERSION.
-describe('migration template (version 18 → 19, not in use)', () => {
+describe('migration template (version 19 → 20, not in use)', () => {
   const steps: Migration[] = [
     ...MIGRATIONS.company,
     {
-      from: 18,
+      from: 19,
       up: (raw) => {
         const defaults = raw['invoiceDefaults'] as Record<string, unknown>;
         return { ...raw, invoiceDefaults: { ...defaults, example: ['a', 'b'] } };
@@ -811,13 +870,13 @@ describe('migration template (version 18 → 19, not in use)', () => {
   ];
 
   it('runs the step and sets the new version', () => {
-    const doc = upgrade('company', company(), steps, 19);
-    expect(doc['schemaVersion']).toBe(19);
+    const doc = upgrade('company', company(), steps, 20);
+    expect(doc['schemaVersion']).toBe(20);
     expect((doc['invoiceDefaults'] as Record<string, unknown>)['example']).toEqual(['a', 'b']);
   });
 
   it('runs every step from an older version', () => {
-    const doc = upgrade('company', companyV1(), steps, 19);
+    const doc = upgrade('company', companyV1(), steps, 20);
     expect((doc['bank'] as Record<string, unknown>)['defaultAccountId']).toBe(MIGRATED_ACCOUNT_ID);
     expect((doc['invoiceDefaults'] as Record<string, unknown>)['quotePattern']).toBe('AN-{YYYY}-{NNNN}');
     expect((doc['invoiceDefaults'] as Record<string, unknown>)['example']).toEqual(['a', 'b']);
@@ -825,10 +884,10 @@ describe('migration template (version 18 → 19, not in use)', () => {
 
   it('a kind whose format did not change gets an empty step', () => {
     const raw = company();
-    expect(upgrade('company', raw, [unchanged(18)], 19)).toEqual({ ...raw, schemaVersion: 19 });
+    expect(upgrade('company', raw, [unchanged(19)], 20)).toEqual({ ...raw, schemaVersion: 20 });
   });
 
   it('fails when a step is missing', () => {
-    expect(() => upgrade('company', company(), [], 19)).toThrow(InvalidFileError);
+    expect(() => upgrade('company', company(), [], 20)).toThrow(InvalidFileError);
   });
 });

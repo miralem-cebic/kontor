@@ -222,6 +222,16 @@ const documentDiscounts: Migration = {
   },
 };
 
+/**
+ * Version 19: an invoice has the time and the place of its service, a ticket number and a participant, for an event
+ * (F32). An invoice of version 18 has none of them. An issued invoice keeps its snapshot and its PDF, which were made
+ * without them; a quote does not change.
+ */
+const eventDetails: Migration = {
+  from: 18,
+  up: (raw) => (raw['kind'] === 'invoice' ? { serviceTime: null, serviceLocation: '', ticketNumber: '', participant: '', ...raw } : raw),
+};
+
 /** Version 9: the documents of a contact are made in its language. A contact of version 8 is German, as its documents were. */
 const contactLanguage: Migration = {
   from: 8,
@@ -265,11 +275,13 @@ const snapshotLanguage: Migration = {
  * Version 17 adds payouts, income without an invoice (payouts/), a new kind of file; no existing file changes.
  * Version 18 gives expenses the contact of the supplier and, for § 13b UStG, the day of the service and of the invoice and the
  * rate of the tax owed (#32); no other file changes.
+ * Version 19 gives invoices the time and the place of the service, a ticket number and a participant (F32); no other
+ * file changes.
  */
 export const MIGRATIONS: Record<FileKind, readonly Migration[]> = {
-  company: [severalAccounts, unchanged(2), unchanged(3), unchanged(4), quotePattern, unchanged(6), unchanged(7), unchanged(8), numberPatterns, unchanged(10), unchanged(11), unchanged(12), unchanged(13), unchanged(14), footerParts, unchanged(16), unchanged(17)],
-  contact: [unchanged(1), unchanged(2), unchanged(3), unchanged(4), unchanged(5), unchanged(6), unchanged(7), contactLanguage, unchanged(9), unchanged(10), unchanged(11), unchanged(12), importBatch, unchanged(14), unchanged(15), unchanged(16), unchanged(17)],
-  item: [unchanged(1), unchanged(2), unchanged(3), unchanged(4), unchanged(5), unchanged(6), unchanged(7), unchanged(8), unchanged(9), unchanged(10), unchanged(11), unchanged(12), importBatch, unchanged(14), unchanged(15), unchanged(16), unchanged(17)],
+  company: [severalAccounts, unchanged(2), unchanged(3), unchanged(4), quotePattern, unchanged(6), unchanged(7), unchanged(8), numberPatterns, unchanged(10), unchanged(11), unchanged(12), unchanged(13), unchanged(14), footerParts, unchanged(16), unchanged(17), unchanged(18)],
+  contact: [unchanged(1), unchanged(2), unchanged(3), unchanged(4), unchanged(5), unchanged(6), unchanged(7), contactLanguage, unchanged(9), unchanged(10), unchanged(11), unchanged(12), importBatch, unchanged(14), unchanged(15), unchanged(16), unchanged(17), unchanged(18)],
+  item: [unchanged(1), unchanged(2), unchanged(3), unchanged(4), unchanged(5), unchanged(6), unchanged(7), unchanged(8), unchanged(9), unchanged(10), unchanged(11), unchanged(12), importBatch, unchanged(14), unchanged(15), unchanged(16), unchanged(17), unchanged(18)],
   document: [
     unchanged(1),
     unchanged(2),
@@ -288,13 +300,14 @@ export const MIGRATIONS: Record<FileKind, readonly Migration[]> = {
     snapshotFooterParts,
     unchanged(16),
     unchanged(17),
+    eventDetails,
   ],
-  numbering: [unchanged(1), unchanged(2), unchanged(3), unchanged(4), unchanged(5), unchanged(6), unchanged(7), unchanged(8), unchanged(9), unchanged(10), unchanged(11), unchanged(12), unchanged(13), unchanged(14), unchanged(15), unchanged(16), unchanged(17)],
-  payment: [unchanged(1), unchanged(2), unchanged(3), unchanged(4), unchanged(5), unchanged(6), unchanged(7), unchanged(8), unchanged(9), unchanged(10), unchanged(11), unchanged(12), unchanged(13), unchanged(14), unchanged(15), unchanged(16), unchanged(17)],
-  dunning: [unchanged(1), unchanged(2), unchanged(3), unchanged(4), unchanged(5), unchanged(6), unchanged(7), unchanged(8), unchanged(9), unchanged(10), unchanged(11), unchanged(12), unchanged(13), unchanged(14), unchanged(15), unchanged(16), unchanged(17)],
-  quoteStatus: [unchanged(1), unchanged(2), unchanged(3), unchanged(4), unchanged(5), unchanged(6), unchanged(7), unchanged(8), unchanged(9), unchanged(10), unchanged(11), unchanged(12), unchanged(13), unchanged(14), unchanged(15), unchanged(16), unchanged(17)],
-  expense: [unchanged(1), unchanged(2), unchanged(3), unchanged(4), unchanged(5), unchanged(6), unchanged(7), unchanged(8), unchanged(9), unchanged(10), unchanged(11), unchanged(12), unchanged(13), expenseReceipt, unchanged(15), unchanged(16), expenseTaxDetails],
-  payout: [unchanged(1), unchanged(2), unchanged(3), unchanged(4), unchanged(5), unchanged(6), unchanged(7), unchanged(8), unchanged(9), unchanged(10), unchanged(11), unchanged(12), unchanged(13), unchanged(14), unchanged(15), unchanged(16), unchanged(17)],
+  numbering: [unchanged(1), unchanged(2), unchanged(3), unchanged(4), unchanged(5), unchanged(6), unchanged(7), unchanged(8), unchanged(9), unchanged(10), unchanged(11), unchanged(12), unchanged(13), unchanged(14), unchanged(15), unchanged(16), unchanged(17), unchanged(18)],
+  payment: [unchanged(1), unchanged(2), unchanged(3), unchanged(4), unchanged(5), unchanged(6), unchanged(7), unchanged(8), unchanged(9), unchanged(10), unchanged(11), unchanged(12), unchanged(13), unchanged(14), unchanged(15), unchanged(16), unchanged(17), unchanged(18)],
+  dunning: [unchanged(1), unchanged(2), unchanged(3), unchanged(4), unchanged(5), unchanged(6), unchanged(7), unchanged(8), unchanged(9), unchanged(10), unchanged(11), unchanged(12), unchanged(13), unchanged(14), unchanged(15), unchanged(16), unchanged(17), unchanged(18)],
+  quoteStatus: [unchanged(1), unchanged(2), unchanged(3), unchanged(4), unchanged(5), unchanged(6), unchanged(7), unchanged(8), unchanged(9), unchanged(10), unchanged(11), unchanged(12), unchanged(13), unchanged(14), unchanged(15), unchanged(16), unchanged(17), unchanged(18)],
+  expense: [unchanged(1), unchanged(2), unchanged(3), unchanged(4), unchanged(5), unchanged(6), unchanged(7), unchanged(8), unchanged(9), unchanged(10), unchanged(11), unchanged(12), unchanged(13), expenseReceipt, unchanged(15), unchanged(16), expenseTaxDetails, unchanged(18)],
+  payout: [unchanged(1), unchanged(2), unchanged(3), unchanged(4), unchanged(5), unchanged(6), unchanged(7), unchanged(8), unchanged(9), unchanged(10), unchanged(11), unchanged(12), unchanged(13), unchanged(14), unchanged(15), unchanged(16), unchanged(17), unchanged(18)],
 };
 
 export class NewerSchemaError extends Error {

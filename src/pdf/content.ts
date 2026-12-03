@@ -298,18 +298,33 @@ function quoteInfo(q: QuoteFile, customer: ContactProfile | null, number: string
   ];
 }
 
+/**
+ * The date or period of the service, with its time for an event (F32): "26.11.2026, 09:00–16:00 Uhr" on one day,
+ * "26.11.2026, 09:00 Uhr – 27.11.2026, 16:00 Uhr" over a period, where the start time is on the first day and the end
+ * time on the last.
+ */
+function serviceRow(inv: InvoiceFile, lang: Lang): InfoRow {
+  const time = inv.serviceTime;
+  const at = (date: string, t: string) => (t ? tIn(lang, 'pdf.atTime', { date: formatDate(date, lang), time: t }) : formatDate(date, lang));
+  switch (inv.service.kind) {
+    case 'date':
+      return { label: tIn(lang, 'pdf.serviceDate'), value: at(inv.service.date, time ? [time.start, time.end].filter(Boolean).join('–') : '') };
+    case 'period':
+      return { label: tIn(lang, 'pdf.servicePeriod'), value: `${at(inv.service.start, time?.start ?? '')} – ${at(inv.service.end, time?.end ?? '')}` };
+  }
+}
+
 function invoiceInfo(inv: InvoiceFile, customer: ContactProfile | null, number: string | null, lang: Lang): InfoRow[] {
-  const service =
-    inv.service.kind === 'date'
-      ? { label: tIn(lang, 'pdf.serviceDate'), value: formatDate(inv.service.date, lang) }
-      : { label: tIn(lang, 'pdf.servicePeriod'), value: `${formatDate(inv.service.start, lang)} – ${formatDate(inv.service.end, lang)}` };
   const optional = (label: MessageKey, value: string): InfoRow[] => (value ? [{ label: tIn(lang, label), value }] : []);
   // a cancellation names the invoice it cancels instead of a due date
   const reference = inv.cancels ? { label: tIn(lang, 'pdf.cancels'), value: inv.cancels.number } : { label: tIn(lang, 'pdf.dueDate'), value: formatDate(dueDate(inv), lang) };
   return [
     { label: tIn(lang, 'pdf.invoiceNumber'), value: number ?? tIn(lang, 'pdf.draftNumber') },
     { label: tIn(lang, 'pdf.invoiceDate'), value: formatDate(inv.date, lang) },
-    service,
+    serviceRow(inv, lang),
+    ...optional('pdf.serviceLocation', inv.serviceLocation),
+    ...optional('pdf.ticketNumber', inv.ticketNumber),
+    ...optional('pdf.participant', inv.participant),
     reference,
     ...optional('pdf.customerNumber', customer?.customerNumber ?? ''),
     ...customerContactRows(customer, lang),

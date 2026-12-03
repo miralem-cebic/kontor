@@ -167,6 +167,49 @@ describe('the email and phone of the customer (F31)', () => {
   });
 });
 
+describe('the time and place of the service, the ticket and the participant (F32)', () => {
+  const rows = (c: DocumentContent) => c.info.map((r) => `${r.label}: ${r.value}`);
+  const event = { serviceLocation: 'Wertheim', ticketNumber: 'T-4711', participant: 'Max Muster' };
+  const oneDay = { kind: 'date' as const, date: '2026-11-26' };
+  const twoDays = { kind: 'period' as const, start: '2026-11-26', end: '2026-11-27' };
+
+  it('are in the information block below the date of the service, before the due date', () => {
+    const c = documentContent(src({ document: invoice({ service: twoDays, serviceTime: { start: '09:00', end: '16:00' }, ...event }) }));
+    expect(rows(c).slice(2, 7)).toEqual([
+      'Leistungszeitraum: 26.11.2026, 09:00 Uhr – 27.11.2026, 16:00 Uhr',
+      'Ort: Wertheim',
+      'Ticket-Nr.: T-4711',
+      'Teilnehmer: Max Muster',
+      'Fällig am: 14.11.2026',
+    ]);
+  });
+
+  it('a time on one day, a start time only, or no time', () => {
+    const service = (over: Parameters<typeof sampleInvoice>[0]) => rows(documentContent(src({ document: invoice(over) })))[2];
+    expect(service({ service: oneDay, serviceTime: { start: '09:00', end: '16:00' } })).toBe('Leistungsdatum: 26.11.2026, 09:00–16:00 Uhr');
+    expect(service({ service: oneDay, serviceTime: { start: '19:30', end: '' } })).toBe('Leistungsdatum: 26.11.2026, 19:30 Uhr');
+    expect(service({ service: twoDays, serviceTime: { start: '09:00', end: '' } })).toBe('Leistungszeitraum: 26.11.2026, 09:00 Uhr – 27.11.2026');
+    expect(service({ service: oneDay })).toBe('Leistungsdatum: 26.11.2026');
+  });
+
+  it('print nothing when they are empty', () => {
+    expect(rows(documentContent(src({}))).join()).not.toMatch(/Ort|Ticket|Teilnehmer/);
+  });
+
+  it('are labelled in the language of the document', () => {
+    const c = documentContent(src({ lang: 'en', document: invoice({ service: oneDay, serviceTime: { start: '09:00', end: '16:00' }, ...event }) }));
+    expect(rows(c).slice(2, 6)).toEqual(['Date of service: 26/11/2026, 09:00–16:00', 'Place: Wertheim', 'Ticket no.: T-4711', 'Participant: Max Muster']);
+    const period = documentContent(src({ lang: 'en', document: invoice({ service: twoDays, serviceTime: { start: '09:00', end: '16:00' } }) }));
+    expect(rows(period)[2]).toBe('Period of service: 26/11/2026, 09:00 – 27/11/2026, 16:00');
+  });
+
+  it('a cancellation repeats them, as it names the same service', () => {
+    const original = { ...invoice({ service: oneDay, serviceTime: { start: '09:00', end: '16:00' }, ...event }), issued: sampleIssued('RE-2026-0001') };
+    const c = documentContent(src({ document: makeCancellation(original, '2026-11-30', newDocumentId()), number: 'RE-2026-0002' }));
+    expect(rows(c)).toEqual(expect.arrayContaining(['Leistungsdatum: 26.11.2026, 09:00–16:00 Uhr', 'Ort: Wertheim', 'Ticket-Nr.: T-4711', 'Teilnehmer: Max Muster']));
+  });
+});
+
 describe('the content of a cancellation invoice', () => {
   const original = { ...invoice(), issued: sampleIssued('RE-2026-0001') };
   const c = documentContent(src({ document: makeCancellation(original, '2026-11-05', newDocumentId()), number: 'RE-2026-0002' }));

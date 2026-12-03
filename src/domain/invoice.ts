@@ -9,7 +9,7 @@ import type { AccountDetails } from './bankAccount';
 import { Checker, TEXT_LIMITS, type FieldError } from './check';
 import type { CompanyProfile } from './company';
 import { CONTACT_LIMITS, type ContactProfile } from './contact';
-import { addDays, isIsoDate } from './dates';
+import { addDays, isIsoDate, isTimeOfDay } from './dates';
 import { documentTotals, draftFromLine, linesReadable, readDocumentDiscount, readLines, type DocumentLine, type DocumentTotals, type LineDraft, type LineFieldPath } from './document';
 import { discountDraft, NO_DISCOUNT_DRAFT, type Discount, type DiscountDraft } from './discount';
 import { cents, quantity, type Cents, type MoneyLocale } from './money';
@@ -38,10 +38,28 @@ export const TAX_TREATMENTS: readonly TaxTreatment[] = ['standard', 'reverseChar
 /** Date or period of the service (§ 14 Abs. 4 Nr. 6 UStG; EN 16931 BT-72, or BT-73 and BT-74) */
 export type ServicePeriod = { kind: 'date'; date: string } | { kind: 'period'; start: string; end: string };
 
+/**
+ * The time of day of a service, for an event (F32): `start` on the date of the service (the first day of a period),
+ * `end` on the same date (the last day of a period), both "HH:MM"; `end` is empty when not given. The e-invoice has no
+ * term for a time (BT-72 is a date), so it goes into the note of the invoice there (ADR 0008).
+ */
+export interface ServiceTime {
+  start: string;
+  end: string;
+}
+
 export interface InvoiceContent {
   /** Date of the invoice, YYYY-MM-DD */
   date: string;
   service: ServicePeriod;
+  /** The time of the service, for an event (F32); null when not given */
+  serviceTime: ServiceTime | null;
+  /** Where the service is performed, for example the venue of an event (F32); empty when not given */
+  serviceLocation: string;
+  /** The ticket or booking number of an event (F32); empty when not given */
+  ticketNumber: string;
+  /** The name of the participant of an event (F32), who may not be the customer; empty when not given */
+  participant: string;
   /** Days from the date of the invoice to its due date; 0 means due at once */
   paymentTermDays: number;
   taxTreatment: TaxTreatment;
@@ -60,7 +78,7 @@ export interface InvoiceContent {
   discount: Discount;
 }
 
-export const INVOICE_LIMITS ={ subject: 200, text: 4000, orderReference: CONTACT_LIMITS.orderReference, leitwegId: 46 } as const;
+export const INVOICE_LIMITS = { subject: 200, text: 4000, orderReference: CONTACT_LIMITS.orderReference, leitwegId: 46, serviceLocation: 200, ticketNumber: 60, participant: 200 } as const;
 
 /**
  * Small amount invoices (§ 33 UStDV): up to 250 € gross, the name and address of the customer are not required.
@@ -157,6 +175,10 @@ export interface IssuedInfo {
 export const cancellationContent = (original: InvoiceContent, today: string): InvoiceContent => ({
   date: today < original.date ? original.date : today,
   service: original.service,
+  serviceTime: original.serviceTime,
+  serviceLocation: original.serviceLocation,
+  ticketNumber: original.ticketNumber,
+  participant: original.participant,
   paymentTermDays: 0,
   taxTreatment: original.taxTreatment,
   orderReference: original.orderReference,
@@ -179,6 +201,12 @@ export interface InvoiceDraft extends DiscountDraft {
   serviceDate: string;
   serviceStart: string;
   serviceEnd: string;
+  /** "HH:MM" as <input type="time"> gives it; both empty for a service without a time */
+  serviceStartTime: string;
+  serviceEndTime: string;
+  serviceLocation: string;
+  ticketNumber: string;
+  participant: string;
   paymentTermDays: string;
   /** The account the invoice is paid to */
   accountId: string;
@@ -202,6 +230,11 @@ export const emptyInvoiceDraft = (today: string, accountId: string, paymentTermD
   serviceDate: today,
   serviceStart: '',
   serviceEnd: '',
+  serviceStartTime: '',
+  serviceEndTime: '',
+  serviceLocation: '',
+  ticketNumber: '',
+  participant: '',
   paymentTermDays: String(paymentTermDays),
   accountId,
   taxTreatment: 'standard',
@@ -233,6 +266,11 @@ export function draftFromInvoice(customerId: string, accountId: string, inv: Inv
     serviceDate: inv.service.kind === 'date' ? inv.service.date : '',
     serviceStart: inv.service.kind === 'period' ? inv.service.start : '',
     serviceEnd: inv.service.kind === 'period' ? inv.service.end : '',
+    serviceStartTime: inv.serviceTime?.start ?? '',
+    serviceEndTime: inv.serviceTime?.end ?? '',
+    serviceLocation: inv.serviceLocation,
+    ticketNumber: inv.ticketNumber,
+    participant: inv.participant,
     paymentTermDays: String(inv.paymentTermDays),
     accountId,
     taxTreatment: inv.taxTreatment,
@@ -295,6 +333,10 @@ export function readInvoice(
     else if (c.passed('serviceStart') && d.serviceEnd < d.serviceStart) c.add('serviceEnd', 'periodEnd');
     service = { kind: 'period', start: d.serviceStart, end: d.serviceEnd };
   }
+  const serviceTime = readServiceTime(c, d, service);
+  const serviceLocation = c.optionalText('serviceLocation', d.serviceLocation, INVOICE_LIMITS.serviceLocation);
+  const ticketNumber = c.optionalText('ticketNumber', d.ticketNumber, INVOICE_LIMITS.ticketNumber);
+  const participant = c.optionalText('participant', d.participant, INVOICE_LIMITS.participant);
   const paymentTermDays = c.paymentTerm('paymentTermDays', d.paymentTermDays);
   const taxTreatment = effectiveTaxTreatment(d.taxTreatment, smallBusiness);
   const orderReference = c.optionalText('orderReference', d.orderReference, INVOICE_LIMITS.orderReference);
@@ -309,8 +351,25 @@ export function readInvoice(
   return c.done(() => ({
     customerId: d.customerId,
     accountId: d.accountId,
-    content: { date: d.date, service, paymentTermDays, taxTreatment, orderReference, leitwegId, subject, introText, closingText, lines, discount },
+    content: { date: d.date, service, serviceTime, serviceLocation, ticketNumber, participant, paymentTermDays, taxTreatment, orderReference, leitwegId, subject, introText, closingText, lines, discount },
   }));
+}
+
+/**
+ * The time of the service, or null when neither time is given. An end time needs a start time. On one day (a date, or a
+ * period of a single day) the end comes after the start; over several days the end is on the last day and may be
+ * earlier in the day than the start.
+ */
+function readServiceTime(c: Checker<InvoiceField>, d: InvoiceDraft, service: ServicePeriod): ServiceTime | null {
+  const start = d.serviceStartTime.trim();
+  const end = d.serviceEndTime.trim();
+  if (!start && !end) return null;
+  if (!start) c.add('serviceStartTime', 'required');
+  else if (!isTimeOfDay(start)) c.add('serviceStartTime', 'time');
+  if (end && !isTimeOfDay(end)) c.add('serviceEndTime', 'time');
+  const oneDay = service.kind === 'date' || service.start === service.end;
+  if (oneDay && end && c.passed('serviceStartTime') && c.passed('serviceEndTime') && end <= start) c.add('serviceEndTime', 'timeEnd');
+  return { start, end };
 }
 
 /* ---------- Ready to issue ---------- */
@@ -378,11 +437,11 @@ export function issueProblems(f: IssueFacts): IssueProblem[] {
 
 /* ---------- Lists ---------- */
 
-/** Does the invoice match a search text? The customer name and the subject are searched. */
+/** Does the invoice match a search text? The customer name, the subject, and the participant and ticket of an event are searched. */
 export function invoiceMatches(inv: InvoiceContent, customerName: string, query: string): boolean {
   const s = query.trim().toLocaleLowerCase('de');
   if (!s) return true;
-  return [customerName, inv.subject].some((v) => v.toLocaleLowerCase('de').includes(s));
+  return [customerName, inv.subject, inv.participant, inv.ticketNumber].some((v) => v.toLocaleLowerCase('de').includes(s));
 }
 
 /** Newest first; the same day by subject */

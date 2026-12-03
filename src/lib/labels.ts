@@ -59,6 +59,8 @@ const PROBLEM_KEY: Record<FieldProblem, MessageKey> = {
   feeNegative: 'problem.feeNegative',
   validUntil: 'problem.validUntil',
   periodEnd: 'problem.periodEnd',
+  time: 'problem.time',
+  timeEnd: 'problem.timeEnd',
   payerRemoved: 'payouts.problemPayerRemoved',
   supplierRemoved: 'expenses.problemSupplierRemoved',
   reverseChargeRate: 'expenses.problemReverseChargeRate',

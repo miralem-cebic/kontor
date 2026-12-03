@@ -12,3 +12,4 @@ Each record describes one decision: the context, what was decided, and what foll
 | [0006](0006-agent-access-to-the-company-folder.md) | Access for an AI agent to the company folder | Proposed |
 | [0007](0007-container-image-for-self-hosting.md) | Container image for self-hosting | Accepted |
 | [0008](0008-event-details-and-organiser-block.md) | Event details and the organiser block on invoices | Accepted |
+| [0009](0009-record-hash-and-audit-chain.md) | Record hash and audit chain | Accepted |

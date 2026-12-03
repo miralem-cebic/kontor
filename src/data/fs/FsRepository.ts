@@ -1,9 +1,12 @@
 import { mergeCompany, mergeContact, mergeDocument, mergeExpense, mergeItem, mergePayment, mergePayout, mergeQuoteStatus, sameJson } from '../merge';
+import { auditLines, chainedLine, recordSha256 } from '../integrity';
+import type { DocumentId } from '../ids';
 import { InvalidFileError, migrate } from '../migrations';
-import { classifyError, ConflictError, type Asset, type BackupInfo, type FolderFile, type LoadIssue, type Repository, type StorageError } from '../repository';
+import { classifyError, ConflictError, type Asset, type AuditLog, type BackupInfo, type FolderFile, type LoadIssue, type Repository, type StorageError } from '../repository';
 import { err, ok, type Result } from '../result';
 import { SCHEMA_VERSION } from '../schema';
-import type { AuditEntry, BackupFile, BackupSnapshot, CompanyFile, ContactFile, DocumentFile, DunningFile, ExpenseFile, ItemFile, NumberingFile, NumberRange, PaymentFile, PayoutFile, QuoteStatusFile } from '../types';
+import { ISSUED_DIRS, type AuditEntry, type BackupFile, type BackupSnapshot, type CompanyFile, type ContactFile, type DocumentFile, type DunningFile, type ExpenseFile, type ItemFile, type NumberingFile, type NumberRange, type PaymentFile, type PayoutFile, type QuoteStatusFile } from '../types';
+import { isRecord } from '../validate';
 import { isSafeFileName, UnsafeFileNameError } from './fileNames';
 import { isReceiptYear } from '../../domain/receipt';
 import { writeFile, writeJson } from './jsonFile';
@@ -21,7 +24,7 @@ import { writeFile, writeJson } from './jsonFile';
 //   documents/issued/<file>    the PDF of an issued invoice, named after its number, written once
 //   documents/quotes/<file>    the PDF of a finalized quote, the same way
 //   numbering/<range>.json     the counters and reservations of a number range
-//   audit/<YYYY-MM>.jsonl      what happened to documents, one JSON line each, only appended
+//   audit/<YYYY-MM>.jsonl      what happened to documents, one JSON line each, only appended, each chained to the one before (ADR 0009)
 //   assets/<file>              logo files, named after their hash, never overwritten
 //   backups/<YYYY-MM-DD>.json  daily copy of company.json and the contacts
 //   .kontor/emergency-copy.key the secret that signs the emergency copy in the browser (hidden, not in the exit archive)
@@ -29,10 +32,8 @@ import { writeFile, writeJson } from './jsonFile';
 export const FILES = { company: 'company.json' } as const;
 export const DIRS = { contacts: 'contacts', items: 'items', documents: 'documents', payments: 'payments', dunnings: 'dunnings', quoteStatus: 'quoteStatus', expenses: 'expenses', payouts: 'payouts', belege: 'belege', numbering: 'numbering', audit: 'audit', assets: 'assets', backups: 'backups' } as const;
 
-/** The folder in documents/ with the PDFs of each number range */
-const ISSUED_DIRS: Record<NumberRange, string> = { invoice: 'issued', quote: 'quotes' };
-
 const AUDIT_MONTH = /^\d{4}-\d{2}$/;
+const AUDIT_FILE = /^\d{4}-\d{2}\.jsonl$/;
 
 /** The hidden folder of kontor's own files and the key of the emergency copy in it: 32 bytes as 64 hex digits */
 const KONTOR_DIR = '.kontor';
@@ -104,6 +105,16 @@ const fileExists = (dir: FileSystemDirectoryHandle, name: string): Promise<boole
     },
   );
 
+/** The text of a file, or null when there is no such file. Other errors (permission) are thrown. */
+const textOrNull = (dir: FileSystemDirectoryHandle, name: string): Promise<string | null> =>
+  dir.getFileHandle(name).then(
+    async (h) => (await h.getFile()).text(),
+    (e: unknown) => {
+      if (isNotFound(e)) return null;
+      throw e;
+    },
+  );
+
 const checkName = (name: string) => {
   if (!isSafeFileName(name)) throw new UnsafeFileNameError(name);
 };
@@ -122,8 +133,17 @@ const stampOf = (file: File): string => `${file.lastModified}:${file.size}`;
 export class FsRepository implements Repository {
   /** Path → stamp (lastModified and size) at the last read or write, to notice changes made by someone else */
   readonly known = new Map<string, string>();
+  /** The audit log is read and appended to one operation at a time (#73); never rejects */
+  private auditTurn: Promise<unknown> = Promise.resolve();
 
   constructor(private readonly root: FileSystemDirectoryHandle) {}
+
+  /** Runs `run` after every earlier operation on the audit log has finished */
+  private inAuditTurn<T>(run: () => Promise<T>): Promise<T> {
+    const result = this.auditTurn.then(run);
+    this.auditTurn = result.catch(() => undefined);
+    return result;
+  }
 
   private async stampAt(dir: FileSystemDirectoryHandle, name: string): Promise<string> {
     return stampOf(await (await dir.getFileHandle(name)).getFile());
@@ -211,17 +231,28 @@ export class FsRepository implements Repository {
     return attempt(() => this.saveRecord(DIRS.payouts, payout, (raw) => migrate('payout', raw), mergePayout));
   }
 
+  /**
+   * Every issued document whose file has a record hash is checked against it, on the file content as read, before
+   * migration (ADR 0009): a later format version does not change the hash, a changed price or date does.
+   */
   loadDocuments() {
     return attempt(async () => {
-      const { records, issues } = await this.loadRecords(DIRS.documents, (raw) => migrate('document', raw));
-      return { documents: records, issues };
+      const mismatched = new Set<DocumentId>();
+      const { records, issues } = await this.loadRecords(DIRS.documents, (raw) => {
+        const document = migrate('document', raw);
+        const hash = document.issued?.recordSha256;
+        if (hash && isRecord(raw) && recordSha256(raw) !== hash) mismatched.add(document.id);
+        return document;
+      });
+      return { documents: records, issues, changed: records.filter((d) => mismatched.has(d.id)).map((d) => d.id) };
     });
   }
 
   /**
    * A file of the same ID but another kind (a quote where an invoice is saved) is not merged: the save stops. Neither
    * is a document issued with another number. An issued invoice or a finalized quote in the folder wins over a draft
-   * (see mergeDocument), and since the merge then leaves the file as it is, nothing is written.
+   * (see mergeDocument), and since the merge then leaves the file as it is, nothing is written. An issued document is
+   * written once: saved again, the file is read first and kept, so that it stays as its record hash says (ADR 0009).
    */
   saveDocument(document: DocumentFile) {
     const read = (raw: unknown) => {
@@ -232,7 +263,33 @@ export class FsRepository implements Repository {
       }
       return remote;
     };
-    return attempt(() => this.saveRecord(DIRS.documents, document, read, mergeDocument));
+    return attempt(async () => (document.issued && (await this.issuedInFolder(document, read))) || this.saveRecord(DIRS.documents, document, read, mergeDocument));
+  }
+
+  /** The document as the folder holds it when it is issued there: `document` itself when it is the same; null otherwise */
+  private async issuedInFolder(document: DocumentFile, read: (raw: unknown) => DocumentFile): Promise<DocumentFile | null> {
+    const dir = await this.root.getDirectoryHandle(DIRS.documents, { create: true });
+    const name = `${document.id}.json`;
+    let file: File;
+    try {
+      file = await (await dir.getFileHandle(name)).getFile();
+    } catch (e) {
+      if (isNotFound(e)) return null;
+      throw e;
+    }
+    const text = await file.text();
+    let remote: DocumentFile;
+    try {
+      remote = read(JSON.parse(text));
+    } catch (e) {
+      // half-written (sync client): the save goes on and replaces it, as any save does
+      if (e instanceof SyntaxError) return null;
+      throw e;
+    }
+    if (!remote.issued) return null;
+    if (remote.id !== document.id) throw new InvalidFileError(`documents/${name} belongs to another record`);
+    this.known.set(`${DIRS.documents}/${name}`, stampOf(file));
+    return sameJson(remote, { ...document, schemaVersion: SCHEMA_VERSION }) ? document : remote;
   }
 
   loadDunnings() {
@@ -317,22 +374,49 @@ export class FsRepository implements Repository {
     });
   }
 
+  /**
+   * Appends one line, in turn with every other operation on the log: the file is read right before it is written, so
+   * that two appends never drop each other's line. The line gets `prev`, the hash of the last line of the log before
+   * it: of this month's file, or else of the latest earlier month file that has a line (ADR 0009). Lines that are there
+   * are written back as they are, damaged ones too; the integrity check reports them. The file is never shortened.
+   */
   appendAudit(month: string, entry: AuditEntry) {
-    return attempt(async () => {
-      if (!AUDIT_MONTH.test(month)) throw new UnsafeFileNameError(month);
-      const dir = await this.root.getDirectoryHandle(DIRS.audit, { create: true });
-      const name = `${month}.jsonl`;
-      const before = await dir.getFileHandle(name).then(
-        async (h) => (await h.getFile()).text(),
-        (e: unknown) => {
-          if (isNotFound(e)) return '';
-          throw e;
-        },
-      );
-      // the lines so far are written again unchanged and the new one added; the file is never shortened
-      const prefix = before === '' || before.endsWith('\n') ? before : `${before}\n`;
-      await writeFile(dir, name, `${prefix}${JSON.stringify(entry)}\n`);
-    });
+    return attempt(() =>
+      this.inAuditTurn(async () => {
+        if (!AUDIT_MONTH.test(month)) throw new UnsafeFileNameError(month);
+        const dir = await this.root.getDirectoryHandle(DIRS.audit, { create: true });
+        const name = `${month}.jsonl`;
+        const before = (await textOrNull(dir, name)) ?? '';
+        const previous = auditLines(before).at(-1)?.text ?? (await this.lastAuditLineBefore(dir, name));
+        const prefix = before === '' || before.endsWith('\n') ? before : `${before}\n`;
+        await writeFile(dir, name, `${prefix}${chainedLine(entry, previous)}\n`);
+      }),
+    );
+  }
+
+  /** The last line of the latest month file before `name` that has one; null when the log has none */
+  private async lastAuditLineBefore(dir: FileSystemDirectoryHandle, name: string): Promise<string | null> {
+    const earlier = (await listFileNames(dir)).filter((n) => AUDIT_FILE.test(n) && n < name).sort();
+    for (const file of earlier.reverse()) {
+      const last = auditLines((await textOrNull(dir, file)) ?? '').at(-1);
+      if (last) return last.text;
+    }
+    return null;
+  }
+
+  readAuditLog() {
+    return attempt(() =>
+      this.inAuditTurn(async (): Promise<AuditLog> => {
+        const dir = await this.root.getDirectoryHandle(DIRS.audit, { create: true });
+        const names = (await listFileNames(dir)).sort();
+        const months = await mapPool(
+          names.filter((n) => AUDIT_FILE.test(n)),
+          READ_CONCURRENCY,
+          async (n) => ({ month: n.slice(0, 7), text: (await textOrNull(dir, n)) ?? '' }),
+        );
+        return { months, others: names.filter((n) => !AUDIT_FILE.test(n)) };
+      }),
+    );
   }
 
   private async issuedDir(range: NumberRange) {

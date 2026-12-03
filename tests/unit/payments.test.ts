@@ -4,6 +4,7 @@ import { recordPayment, removePayment, type PaymentContext } from '../../src/app
 import { FsRepository } from '../../src/data/fs/FsRepository';
 import { MemDir } from '../../src/data/fs/memoryFs';
 import { brandId, type DocumentId, type PaymentId } from '../../src/data/ids';
+import { auditLineHash } from '../../src/data/integrity';
 import { must } from '../../src/data/result';
 import { makeContact, makeInvoice } from '../../src/data/schema';
 import type { CompanyFile, ContactFile, DocumentFile, InvoiceFile, PaymentFile } from '../../src/data/types';
@@ -114,6 +115,8 @@ describe('recording a payment', () => {
       files: [],
       device: 'device-1',
       payment: { id: r.payment.id, date: '2026-11-02', amount: 5_000 },
+      // chained to the line of the invoice, issued in October
+      prev: auditLineHash((await (await (await (await root.getDirectoryHandle('audit')).getFileHandle('2026-10.jsonl')).getFile()).text()).trim()),
     });
   });
 

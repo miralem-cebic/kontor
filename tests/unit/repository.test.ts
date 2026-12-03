@@ -6,6 +6,7 @@ import { MemDir, MemFile } from '../../src/data/fs/memoryFs';
 import { must } from '../../src/data/result';
 import { makeContact, makeDunning, makeInvoice, makeItem, makePayment, makePayout, makeQuote, nowIso, SCHEMA_VERSION } from '../../src/data/schema';
 import { brandId } from '../../src/data/ids';
+import { auditLineHash, integrityFindings, recordSha256 } from '../../src/data/integrity';
 import type { CompanyFile } from '../../src/data/types';
 import { cents } from '../../src/domain/money';
 import { sampleCompany, sampleContact, sampleInvoice, sampleIssued, sampleItem, samplePayout, sampleQuote } from './fixtures';
@@ -372,6 +373,43 @@ describe('issued invoices in the folder', () => {
     expect(!r.ok && r.error.kind).toBe('conflict');
   });
 
+  it('an issued invoice in the folder is never written again, not with itself and not with a changed copy (ADR 0009)', async () => {
+    const inv = draft();
+    must(await repo.saveDocument(inv));
+    const issued = { ...inv, issued: sampleIssued() };
+    must(await repo.saveDocument(issued));
+    const dir = await root.getDirectoryHandle('documents');
+    const file = (await dir.getFileHandle(`${inv.id}.json`)) as MemFile;
+    const before = { content: await text(dir, `${inv.id}.json`), at: file.lastModified };
+    // this repository wrote the file last, so it would not even look at it before writing
+    expect(must(await repo.saveDocument(issued))).toBe(issued);
+    expect(must(await repo.saveDocument({ ...issued, subject: 'Geändert' }))).toMatchObject({ subject: 'Website-Relaunch' });
+    expect(await text(dir, `${inv.id}.json`)).toBe(before.content);
+    expect(file.lastModified).toBe(before.at);
+  });
+
+  it('loading reports an issued document whose file changed since it was issued, and loads it anyway (#71)', async () => {
+    const inv = draft();
+    const record = { ...inv, issued: sampleIssued() };
+    const issued = { ...record, issued: { ...record.issued, recordSha256: recordSha256({ ...record, schemaVersion: SCHEMA_VERSION }) } };
+    must(await repo.saveDocument(issued));
+    // issued before the record had a hash: nothing to check
+    const legacy = { ...draft(), issued: sampleIssued('RE-2026-0002') };
+    must(await repo.saveDocument(legacy));
+    const dir = await root.getDirectoryHandle('documents');
+    const file = (await dir.getFileHandle(`${inv.id}.json`)) as MemFile;
+    // a sync client writes the same record in another layout: not a change
+    file.content = new Blob([JSON.stringify(JSON.parse(await text(dir, `${inv.id}.json`)))]);
+    expect(must(await new FsRepository(root.asHandle()).loadDocuments()).changed).toEqual([]);
+    // the price of a line is changed in the file
+    const raw = JSON.parse(await text(dir, `${inv.id}.json`)) as { lines: { unitPrice: number }[] };
+    raw.lines[0]!.unitPrice += 100;
+    file.content = new Blob([JSON.stringify(raw)]);
+    const loaded = must(await new FsRepository(root.asHandle()).loadDocuments());
+    expect(loaded.changed).toEqual([inv.id]);
+    expect(loaded.documents.map((d) => d.id).sort()).toEqual([inv.id, legacy.id].sort());
+  });
+
   it('an issued file is written once and never replaced', async () => {
     must(await repo.writeIssuedFile('invoice', 'RE-2026-0001.pdf', new Uint8Array([37, 80, 68, 70])));
     const again = await repo.writeIssuedFile('invoice', 'RE-2026-0001.pdf', new Uint8Array([1, 2, 3]));
@@ -446,6 +484,61 @@ describe('issued invoices in the folder', () => {
     const lines = (await text(await root.getDirectoryHandle('audit'), '2026-10.jsonl')).trimEnd().split('\n');
     expect(lines.map((l) => (JSON.parse(l) as { number: string }).number)).toEqual(['RE-2026-0001', 'RE-2026-0002']);
     expect((await repo.appendAudit('../x', entry)).ok).toBe(false);
+  });
+});
+
+describe('the audit log (#73)', () => {
+  const entry = (n: number) => ({
+    at: `2026-10-0${n}T10:00:00.000Z`,
+    action: 'recordPayment' as const,
+    documentId: brandId<'DocumentId'>('d1'),
+    number: 'RE-2026-0001',
+    files: [],
+    device: 'dev-1',
+    payment: { id: brandId<'PaymentId'>(`p${n}`), date: '2026-10-01', amount: cents(100 * n) },
+  });
+  const lines = async (month: string) => (await text(await root.getDirectoryHandle('audit'), `${month}.jsonl`)).trimEnd().split('\n');
+  const check = async () => integrityFindings({ documents: [], changed: [], unreadable: [], issuedFiles: { invoice: [], quote: [] }, reservations: { invoice: [], quote: [] }, audit: must(await repo.readAuditLog()), pdfSha256: null });
+
+  it('chains every line to the line before it, across the month files', async () => {
+    must(await repo.appendAudit('2026-10', entry(1)));
+    must(await repo.appendAudit('2026-10', entry(2)));
+    // an empty month file in between (another program) is skipped
+    await writeFile((await root.getDirectoryHandle('audit')).asHandle(), '2026-11.jsonl', '\n');
+    must(await repo.appendAudit('2026-12', entry(3)));
+    const october = await lines('2026-10');
+    const [december] = await lines('2026-12');
+    expect(JSON.parse(october[0]!)).toEqual({ ...entry(1), prev: null });
+    expect((JSON.parse(october[1]!) as { prev: string }).prev).toBe(auditLineHash(october[0]!));
+    expect((JSON.parse(december!) as { prev: string }).prev).toBe(auditLineHash(october[1]!));
+    expect(must(await repo.readAuditLog()).months.map((m) => m.month)).toEqual(['2026-10', '2026-11', '2026-12']);
+    expect(await check()).toEqual([]);
+  });
+
+  it('appends that overlap lose no line', async () => {
+    const results = await Promise.all([1, 2, 3, 4, 5].map((n) => repo.appendAudit('2026-10', entry(n))));
+    expect(results.every((r) => r.ok)).toBe(true);
+    expect((await lines('2026-10')).map((l) => (JSON.parse(l) as { payment: { id: string } }).payment.id)).toEqual(['p1', 'p2', 'p3', 'p4', 'p5']);
+    expect(await check()).toEqual([]);
+  });
+
+  it('a damaged line is kept as it is, the next line chains to it, and the check reports it', async () => {
+    await writeFile((await root.getDirectoryHandle('audit', { create: true })).asHandle(), '2026-10.jsonl', '{"at":"2026-10-01T1');
+    must(await repo.appendAudit('2026-10', entry(2)));
+    const [damaged, next] = await lines('2026-10');
+    expect(damaged).toBe('{"at":"2026-10-01T1');
+    expect((JSON.parse(next!) as { prev: string }).prev).toBe(auditLineHash(damaged!));
+    expect(await check()).toEqual([{ kind: 'auditLineUnreadable', file: 'audit/2026-10.jsonl', line: 1 }]);
+  });
+
+  it('names the other files in audit/, without the helper files of the system and of sync clients', async () => {
+    must(await repo.appendAudit('2026-10', entry(1)));
+    const dir = (await root.getDirectoryHandle('audit')).asHandle();
+    await writeFile(dir, '2026-10 (Konflikt).jsonl', 'x');
+    await writeFile(dir, '.DS_Store', 'x');
+    const log = must(await repo.readAuditLog());
+    expect(log.others).toEqual(['2026-10 (Konflikt).jsonl']);
+    expect(log.months.map((m) => m.month)).toEqual(['2026-10']);
   });
 });
 

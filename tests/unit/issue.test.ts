@@ -7,6 +7,8 @@ import { cancellationId, type DocumentId } from '../../src/data/ids';
 import { err, must } from '../../src/data/result';
 import { makeContact, makeInvoice, makePayment, makeQuote } from '../../src/data/schema';
 import { nextVersionOf, type CompanyFile, type ContactFile, type DocumentFile, type InvoiceFile, type QuoteFile } from '../../src/data/types';
+import { auditLineHash, recordSha256 } from '../../src/data/integrity';
+import { documentTotals } from '../../src/domain/document';
 import { invoiceTotals } from '../../src/domain/invoice';
 import { basisPoints, cents, quantity } from '../../src/domain/money';
 import type { PaymentFile } from '../../src/data/types';
@@ -73,14 +75,37 @@ describe('issue', () => {
     expect(pdf.getTitle()).toBe('Rechnung – RE-2026-0001 – Kunde GmbH – 31.10.2026');
 
     // the record in the folder is issued
-    const [onDisk] = must(await new FsRepository(root.asHandle()).loadDocuments()).documents;
-    expect(onDisk).toEqual(issued);
+    const loaded = must(await new FsRepository(root.asHandle()).loadDocuments());
+    expect(loaded.documents).toEqual([issued]);
+    // the record has the hash of the file as written, and the next load finds it unchanged (ADR 0009)
+    expect(issued.issued?.recordSha256).toBe(recordSha256(JSON.parse(await text(await root.getDirectoryHandle('documents'), `${inv.id}.json`))));
+    expect(loaded.changed).toEqual([]);
 
     const range = must(await repo.readNumbering('invoice'));
     expect(range?.counters).toEqual([{ key: '2026', last: 1 }]);
     expect(range?.reservations).toEqual([{ number: 'RE-2026-0001', counterKey: '2026', counter: 1, documentId: inv.id, device: 'device-1', at: '2026-10-31T10:00:00.000Z' }]);
     const audit = JSON.parse((await text(await root.getDirectoryHandle('audit'), '2026-10.jsonl')).trim()) as Record<string, unknown>;
-    expect(audit).toEqual({ at: '2026-10-31T10:00:00.000Z', action: 'issue', documentId: inv.id, number: 'RE-2026-0001', files: [{ file: 'RE-2026-0001.pdf', sha256: issued.issued?.pdf.sha256 }], device: 'device-1' });
+    const totals = invoiceTotals(issued, false);
+    expect(totals.tax).toBeGreaterThan(0);
+    expect(audit).toEqual({
+      at: '2026-10-31T10:00:00.000Z',
+      action: 'issue',
+      documentId: inv.id,
+      number: 'RE-2026-0001',
+      files: [{ file: 'RE-2026-0001.pdf', sha256: issued.issued?.pdf.sha256 }],
+      device: 'device-1',
+      recordSha256: issued.issued?.recordSha256,
+      totals: { net: totals.net, vat: totals.tax, gross: totals.gross },
+      prev: null,
+    });
+  });
+
+  it('the audit entry of a small business has its totals without VAT', async () => {
+    company = sampleCompany({ tax: { ...sampleCompany().tax, vat: { kind: 'smallBusiness' } } });
+    const issued = await issueOk((await draft()).id);
+    const audit = JSON.parse((await text(await root.getDirectoryHandle('audit'), '2026-10.jsonl')).trim()) as { totals: unknown };
+    const net = invoiceTotals(issued, true).net;
+    expect(audit.totals).toEqual({ net, vat: 0, gross: net });
   });
 
   it('numbers follow each other and start again every year, by the invoice date', async () => {
@@ -301,6 +326,8 @@ describe('cancel', () => {
     expect(onDisk.find((d) => d.id === original.id)).toEqual(original);
     expect(onDisk.find((d) => d.id === c.id)).toEqual(c);
     const lines = (await text(await root.getDirectoryHandle('audit'), '2026-11.jsonl')).trim().split('\n');
+    const issueLine = (await text(await root.getDirectoryHandle('audit'), '2026-10.jsonl')).trim();
+    const totals = invoiceTotals(c, false);
     expect(JSON.parse(lines[0] ?? '')).toEqual({
       at: '2026-11-05T09:00:00.000Z',
       action: 'cancel',
@@ -309,7 +336,12 @@ describe('cancel', () => {
       files: [{ file: 'RE-2026-0002.pdf', sha256: c.issued?.pdf.sha256 }],
       device: 'device-1',
       cancels: { documentId: original.id, number: 'RE-2026-0001' },
+      recordSha256: c.issued?.recordSha256,
+      totals: { net: totals.net, vat: totals.tax, gross: totals.gross },
+      // chained to the line of the invoice, in the month before
+      prev: auditLineHash(issueLine),
     });
+    expect(totals.gross).toBeLessThan(0);
     // the next invoice goes on in the same range
     expect((await issueOk((await draft()).id, later)).issued?.number).toBe('RE-2026-0003');
   });
@@ -414,7 +446,19 @@ describe('issueQuote', () => {
     expect(must(await repo.readNumbering('invoice'))).toBeNull();
     expect(must(await repo.listIssuedFiles('invoice'))).toEqual([]);
     const audit = JSON.parse((await text(await root.getDirectoryHandle('audit'), '2026-10.jsonl')).trim()) as Record<string, unknown>;
-    expect(audit).toEqual({ at: '2026-10-31T10:00:00.000Z', action: 'issueQuote', documentId: q.id, number: 'AN-2026-0001', files: [{ file: 'AN-2026-0001.pdf', sha256: done.issued?.pdf.sha256 }], device: 'device-1' });
+    const totals = documentTotals(done.lines, false, done.discount);
+    expect(audit).toEqual({
+      at: '2026-10-31T10:00:00.000Z',
+      action: 'issueQuote',
+      documentId: q.id,
+      number: 'AN-2026-0001',
+      files: [{ file: 'AN-2026-0001.pdf', sha256: done.issued?.pdf.sha256 }],
+      device: 'device-1',
+      recordSha256: done.issued?.recordSha256,
+      totals: { net: totals.net, vat: totals.tax, gross: totals.gross },
+      prev: null,
+    });
+    expect(done.issued?.recordSha256).toBe(recordSha256(JSON.parse(await text(await root.getDirectoryHandle('documents'), `${q.id}.json`))));
   });
 
   it('quotes are counted apart from invoices, and start again every year by the date of the quote', async () => {

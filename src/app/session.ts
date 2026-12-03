@@ -7,6 +7,7 @@ import { ensureReadWrite } from '../data/fs/permission';
 import { StorageDir, storageHandleStore } from '../data/fs/storageFs';
 import { checkSupport } from '../data/fs/support';
 import { acquireCompanyLock, waitForClosed, type ClosedMessage, type CompanyLock } from './companyLock';
+import { checkOpenedCompany } from './integrity';
 import type { CompanyId } from '../data/ids';
 import { dailyBackup } from '../data/maintenance';
 import { mergeCompany, mergeContact, mergeDocument, mergeExpense, mergeItem, mergePayout, sameJson } from '../data/merge';
@@ -287,6 +288,8 @@ async function openRecords(r: FsRepository, entry: CompanyEntry, company: Compan
   set({ phase: 'ready', currentId: company.id, error: null, setupCancelable: false, takenOver: false });
   void loadLogo();
   void maintenance(r);
+  // in the background: the folder is ready to use while issued documents, their PDFs and the audit log are checked (ADR 0009)
+  void checkOpenedCompany(r, loadedDocuments.value.changed);
 }
 
 async function rememberCompany(handle: FileSystemDirectoryHandle, company: CompanyFile) {

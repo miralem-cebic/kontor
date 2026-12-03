@@ -10,6 +10,7 @@ import { isQuote, type QuoteFile } from '../../data/types';
 import { fmt, t } from '../../i18n';
 import { useApp } from '../../store/appStore';
 import { formatDate } from '../documents/common';
+import { IntegrityMark } from '../documents/IntegrityMark';
 import { Fact, IssuedLines } from '../documents/IssuedParts';
 import { PdfButton } from '../documents/PdfButton';
 import { QuoteHistory } from './QuoteHistory';
@@ -61,6 +62,7 @@ export function IssuedQuoteView({ quote, onDone, onCreateInvoice, onCopy, onNewV
         {replaced ? <span className="badge muted-badge">{t('quotes.replaced')}</span> : <span className="badge">{t('quotes.finalized')}</span>}
       </header>
       <div className="form">
+        <IntegrityMark documentId={quote.id} />
         <section className="card" aria-labelledby="finalized-facts">
           <h2 id="finalized-facts">{t('quotes.sectionQuote')}</h2>
           <dl className="facts">

@@ -1,6 +1,7 @@
 // SHA-256 (FIPS 180-4) and HMAC-SHA-256 (RFC 2104) in plain JavaScript, synchronous. Web Crypto (sha256.ts) is
-// asynchronous, but the emergency copy is also signed in `beforeunload`, where a promise would not finish (#69). Only
-// used to sign that copy; files keep their SHA-256 from Web Crypto. Tested against the vectors of FIPS 180-4 and
+// asynchronous, but the emergency copy is also signed in `beforeunload`, where a promise would not finish (#69). Used
+// to sign that copy, and for the hashes that are checked while files are read (data/integrity.ts, ADR 0009): the
+// record hash of an issued document and the chain of the audit log. PDFs and receipts keep their SHA-256 from Web Crypto. Tested against the vectors of FIPS 180-4 and
 // RFC 4231 and against node:crypto (tests/unit/hmac.test.ts).
 
 const K = new Uint32Array([

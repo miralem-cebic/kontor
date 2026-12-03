@@ -2,16 +2,20 @@ import type { AccountDetails } from '../domain/bankAccount';
 import type { CompanyProfile } from '../domain/company';
 import type { ContactProfile } from '../domain/contact';
 import { effectiveTaxTreatment, invoiceTotals, issueProblems, smallBusinessRefusalOf, type IssuedInfo, type IssueSnapshot } from '../domain/invoice';
+import { documentTotals } from '../domain/document';
 import { isoDateOf } from '../domain/dates';
 import { counterKey, nextCounter, numberFor } from '../domain/numbering';
 import { quoteProblems } from '../domain/quote';
 import { replacedAlready, versionNumber } from '../domain/quoteVersions';
 import { cancellationId, type DocumentId } from '../data/ids';
+import { recordSha256 } from '../data/integrity';
 import type { Repository, StorageErrorKind } from '../data/repository';
 import { makeCancellation, SCHEMA_VERSION } from '../data/schema';
 import {
   cancellationOf,
   isQuote,
+  type AuditBase,
+  type AuditIssued,
   type DocumentAuditEntry,
   type BankAccount,
   type CompanyFile,
@@ -33,8 +37,9 @@ import { companyTurnoverEntries } from './overview';
 import { flushWrites, openRepository } from './session';
 
 // Issuing an invoice (ADR 0004): the number is reserved in numbering/invoice.json and read back, the PDF is written
-// once to documents/issued/<number>.pdf, the invoice gets its number, the snapshot of the master data and the PDF's
-// SHA-256, and an entry is appended to audit/<YYYY-MM>.jsonl. A second attempt after a failure in the middle finds its
+// once to documents/issued/<number>.pdf, the invoice gets its number, the snapshot of the master data, the PDF's
+// SHA-256 and the hash of its own record (ADR 0009), and an entry with that hash and the totals is appended to
+// audit/<YYYY-MM>.jsonl. A second attempt after a failure in the middle finds its
 // own reservation and file and goes on with them, so a number is never given twice and never lost to this invoice.
 // Cancelling an issued invoice issues its cancellation invoice the same way. Finalizing a quote ("Angebot
 // abschließen") does the same in the quote range: numbering/quote.json and documents/quotes/<number>.pdf.
@@ -248,13 +253,20 @@ export async function issueQuote(id: DocumentId, ctx: IssueContext): Promise<Iss
 }
 
 /** What the audit log says about the document: issued, a cancellation, or a finalized quote */
-function auditEntry(doc: DocumentFile, base: Omit<DocumentAuditEntry, 'action' | 'cancels'>): DocumentAuditEntry {
+function auditEntry(doc: DocumentFile, base: AuditBase & AuditIssued): DocumentAuditEntry {
   switch (doc.kind) {
     case 'quote':
       return { ...base, action: 'issueQuote' };
     case 'invoice':
       return doc.cancels ? { ...base, action: 'cancel', cancels: { documentId: doc.cancels.id, number: doc.cancels.number } } : { ...base, action: 'issue' };
   }
+}
+
+/** Net, VAT and gross of the issued document, as its PDF shows them, for its line in the audit log */
+function auditTotals(doc: DocumentFile, issued: IssuedInfo): AuditIssued['totals'] {
+  const smallBusiness = issued.snapshot.company.tax.vat.kind === 'smallBusiness';
+  const totals = doc.kind === 'invoice' ? invoiceTotals(doc, smallBusiness) : documentTotals(doc.lines, smallBusiness, doc.discount);
+  return { net: totals.net, vat: totals.tax, gross: totals.gross };
 }
 
 const sameBytes = (a: Uint8Array, b: Uint8Array): boolean => a.length === b.length && a.every((v, i) => v === b[i]);
@@ -288,13 +300,20 @@ async function finalize<D extends DocumentFile>(doc: D, snapshot: IssueSnapshot,
   }
   const sha256 = await sha256Hex(bytes.slice());
 
-  const issued: IssuedInfo = { number, counter, counterKey: key, issuedAt: ctx.now.toISOString(), snapshot, pdf: { file, sha256 } };
+  // the record gets the hash of itself as it is written; every load checks the file against it (ADR 0009)
+  const unhashed: IssuedInfo = { number, counter, counterKey: key, issuedAt: ctx.now.toISOString(), snapshot, pdf: { file, sha256 }, recordSha256: null };
+  const issued: IssuedInfo = { ...unhashed, recordSha256: recordSha256({ ...doc, issued: unhashed }) };
   const saved = await ctx.repo.saveDocument({ ...doc, issued });
   if (!saved.ok) return fail(saved.error.kind);
   if (saved.value.kind !== doc.kind || saved.value.issued?.number !== number) return fail('conflict');
 
+  // what the folder holds: this record, or the one an earlier attempt wrote with this number
+  const written = saved.value.issued;
   const at = ctx.now.toISOString();
-  const audit = await ctx.repo.appendAudit(at.slice(0, 7), auditEntry(doc, { at, documentId: doc.id, number, files: [{ file, sha256 }], device: ctx.device }));
+  const audit = await ctx.repo.appendAudit(
+    at.slice(0, 7),
+    auditEntry(doc, { at, documentId: doc.id, number, files: [{ file, sha256 }], device: ctx.device, recordSha256: written.recordSha256, totals: auditTotals(saved.value, written) }),
+  );
   // the kind was checked above: the saved document is the issued `doc`
   return { ok: true, document: saved.value as D, auditWritten: audit.ok };
 }

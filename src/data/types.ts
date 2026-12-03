@@ -416,6 +416,9 @@ export function cancellationOf(documents: Iterable<DocumentFile>, id: DocumentId
 export type NumberRange = 'invoice' | 'quote';
 export const NUMBER_RANGES: readonly NumberRange[] = ['invoice', 'quote'];
 
+/** The folder in documents/ with the PDFs of each number range */
+export const ISSUED_DIRS: Readonly<Record<NumberRange, string>> = { invoice: 'issued', quote: 'quotes' };
+
 /** A number given to a document, written before its PDF so that a second writer is noticed (ADR 0004) */
 export interface Reservation {
   number: string;
@@ -437,7 +440,7 @@ export interface NumberingFile {
   reservations: Reservation[];
 }
 
-interface AuditBase {
+export interface AuditBase {
   at: string;
   documentId: DocumentId;
   number: string;
@@ -447,14 +450,23 @@ interface AuditBase {
 }
 
 /**
+ * What a line about issuing says of the record (ADR 0009): the hash it was written with (`issued.recordSha256`), and its
+ * totals in cents, VAT summed over the rates
+ */
+export interface AuditIssued {
+  recordSha256: string | null;
+  totals: { net: Cents; vat: Cents; gross: Cents };
+}
+
+/**
  * A line of audit/<YYYY-MM>.jsonl: what happened to a document, appended and never changed. `issue`: an invoice was
  * issued; `cancel`: a cancellation invoice was issued, `cancels` names the invoice it cancels; `issueQuote`: a quote was
- * finalized.
+ * finalized. The repository adds `prev` to every line it writes, the hash of the line before it (ADR 0009).
  */
 export type AuditEntry =
-  | (AuditBase & { action: 'issue' })
-  | (AuditBase & { action: 'cancel'; cancels: { documentId: DocumentId; number: string } })
-  | (AuditBase & { action: 'issueQuote' })
+  | (AuditBase & AuditIssued & { action: 'issue' })
+  | (AuditBase & AuditIssued & { action: 'cancel'; cancels: { documentId: DocumentId; number: string } })
+  | (AuditBase & AuditIssued & { action: 'issueQuote' })
   | (AuditBase & { action: 'recordPayment'; payment: AuditPayment })
   | (AuditBase & { action: 'deletePayment'; payment: AuditPayment })
   | (AuditBase & { action: 'dunning'; dunning: AuditDunning })

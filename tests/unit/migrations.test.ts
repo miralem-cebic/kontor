@@ -34,8 +34,8 @@ const companyV1 = (): Record<string, unknown> => ({
 
 describe('migrate', () => {
   it('reads the current version', () => {
-    expect(SCHEMA_VERSION).toBe(19);
-    expect(migrate('company', company()).schemaVersion).toBe(19);
+    expect(SCHEMA_VERSION).toBe(20);
+    expect(migrate('company', company()).schemaVersion).toBe(20);
   });
 
   it('a file without version counts as version 1', () => {
@@ -452,6 +452,53 @@ describe('version 18 → 19: the details of an event (F32) and its organiser (F3
 
   it('an app that knows only version 18 refuses an invoice of version 19, so it never drops the details of an event or its organiser', () => {
     expect(() => upgrade('document', { ...draft, schemaVersion: 19 }, MIGRATIONS.document, 18)).toThrow(NewerSchemaError);
+  });
+});
+
+describe('version 19 → 20: the hash of an issued record (ADR 0009)', () => {
+  const asV19 = (file: object) => ({ ...JSON.parse(JSON.stringify(file)), schemaVersion: 19 }) as Record<string, unknown>;
+  const customer = makeContact(sampleContact());
+  const draft = () => makeInvoice(customer.id, sampleCompany().bank.defaultAccountId, sampleInvoice(), null);
+  /** An issued invoice as version 19 wrote it: no record hash */
+  const issuedV19 = () => {
+    const { recordSha256: _h, ...issued } = sampleIssued();
+    return asV19({ ...draft(), issued });
+  };
+
+  it('an invoice or a quote issued before has no record hash, and nothing else of it changes', () => {
+    const raw = issuedV19();
+    expect(migrate('document', raw)).toEqual({ ...raw, issued: { ...(raw['issued'] as object), recordSha256: null }, schemaVersion: SCHEMA_VERSION });
+    const { recordSha256: _h, ...quoteIssued } = sampleIssued('AN-2026-0001');
+    expect((migrate('document', asV19({ ...makeQuote(customer.id, sampleQuote()), issued: quoteIssued })) as { issued: IssuedInfo }).issued.recordSha256).toBeNull();
+  });
+
+  it('a record hash is a SHA-256 in hex or null', () => {
+    const raw = issuedV19();
+    const withHash = (recordSha256: unknown) => ({ ...raw, schemaVersion: SCHEMA_VERSION, issued: { ...(raw['issued'] as object), recordSha256 } });
+    expect((migrate('document', withHash('b'.repeat(64))) as { issued: IssuedInfo }).issued.recordSha256).toBe('b'.repeat(64));
+    for (const bad of ['B'.repeat(64), 'b'.repeat(63), 42, undefined]) expect(() => migrate('document', withHash(bad)), String(bad)).toThrow(InvalidFileError);
+  });
+
+  it('a draft and the files of the other kinds of version 19 stay as they are', () => {
+    const files = {
+      company: asV19(sampleCompany()),
+      contact: asV19(customer),
+      item: asV19(makeItem(sampleItem())),
+      numbering: asV19({ range: 'invoice', counters: [{ key: '2026', last: 1 }], reservations: [] }),
+      payment: asV19(makePayment(brandId('1b4e28ba-2fa1-41d2-883f-0016d3cca427'), { date: '2026-10-31', amount: cents(5_000), accountId: sampleCompany().bank.defaultAccountId, note: '' })),
+      dunning: asV19(makeDunning(brandId('1b4e28ba-2fa1-41d2-883f-0016d3cca427'), { level: 'reminder', date: '2026-10-20', debtor: 'business', open: cents(100_000), interestFrom: '2026-10-16', interest: cents(144), flatFee: cents(4_000), fee: cents(0), payBy: '2026-11-03' })),
+      quoteStatus: asV19(makeQuoteStatus(brandId('1b4e28ba-2fa1-41d2-883f-0016d3cca427'), { decision: 'accepted', date: '2026-11-02' })),
+      expense: asV19(makeExpense({ date: '2026-10-28', supplier: 'Telekom', supplierId: null, reference: '', gross: cents(4_999), taxTreatment: 'domestic', vatRate: STANDARD_RATE, serviceDate: null, invoiceDate: null, category: 'Telefon', accountId: null, note: '' })),
+      payout: asV19(makePayout({ date: '2026-11-03', accountId: sampleCompany().bank.defaultAccountId, amount: cents(1_000), payerId: customer.id, period: '', taxTreatment: 'euB2bNotTaxable', vatRate: ZERO_RATE, statementUrl: '', note: '' })),
+      document: asV19(draft()),
+    };
+    for (const [kind, raw] of Object.entries(files) as [keyof typeof files, Record<string, unknown>][]) {
+      expect(migrate(kind, raw), kind).toEqual({ ...raw, schemaVersion: SCHEMA_VERSION });
+    }
+  });
+
+  it('an app that knows only version 19 refuses a document with a record hash, so it never writes it without one', () => {
+    expect(() => upgrade('document', { ...issuedV19(), schemaVersion: 20 }, MIGRATIONS.document, 19)).toThrow(NewerSchemaError);
   });
 });
 
@@ -885,11 +932,11 @@ describe('version 8 → 9: the language of the documents (F05)', () => {
 
 // Template for the next format change: write the step, test it here with `upgrade(kind, raw, steps, target)`,
 // then add it to MIGRATIONS and increase SCHEMA_VERSION.
-describe('migration template (version 19 → 20, not in use)', () => {
+describe('migration template (version 20 → 21, not in use)', () => {
   const steps: Migration[] = [
     ...MIGRATIONS.company,
     {
-      from: 19,
+      from: 20,
       up: (raw) => {
         const defaults = raw['invoiceDefaults'] as Record<string, unknown>;
         return { ...raw, invoiceDefaults: { ...defaults, example: ['a', 'b'] } };
@@ -898,13 +945,13 @@ describe('migration template (version 19 → 20, not in use)', () => {
   ];
 
   it('runs the step and sets the new version', () => {
-    const doc = upgrade('company', company(), steps, 20);
-    expect(doc['schemaVersion']).toBe(20);
+    const doc = upgrade('company', company(), steps, 21);
+    expect(doc['schemaVersion']).toBe(21);
     expect((doc['invoiceDefaults'] as Record<string, unknown>)['example']).toEqual(['a', 'b']);
   });
 
   it('runs every step from an older version', () => {
-    const doc = upgrade('company', companyV1(), steps, 20);
+    const doc = upgrade('company', companyV1(), steps, 21);
     expect((doc['bank'] as Record<string, unknown>)['defaultAccountId']).toBe(MIGRATED_ACCOUNT_ID);
     expect((doc['invoiceDefaults'] as Record<string, unknown>)['quotePattern']).toBe('AN-{YYYY}-{NNNN}');
     expect((doc['invoiceDefaults'] as Record<string, unknown>)['example']).toEqual(['a', 'b']);
@@ -912,10 +959,10 @@ describe('migration template (version 19 → 20, not in use)', () => {
 
   it('a kind whose format did not change gets an empty step', () => {
     const raw = company();
-    expect(upgrade('company', raw, [unchanged(19)], 20)).toEqual({ ...raw, schemaVersion: 20 });
+    expect(upgrade('company', raw, [unchanged(20)], 21)).toEqual({ ...raw, schemaVersion: 21 });
   });
 
   it('fails when a step is missing', () => {
-    expect(() => upgrade('company', company(), [], 20)).toThrow(InvalidFileError);
+    expect(() => upgrade('company', company(), [], 21)).toThrow(InvalidFileError);
   });
 });

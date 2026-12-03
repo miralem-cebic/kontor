@@ -1,4 +1,5 @@
 import type { Result } from './result';
+import type { DocumentId } from './ids';
 import type { AuditEntry, BackupSnapshot, CompanyFile, ContactFile, DocumentFile, DunningFile, ExpenseFile, ItemFile, NumberingFile, NumberRange, PaymentFile, PayoutFile, QuoteStatusFile } from './types';
 
 /** A file of the folder for the exit archive: its path, its size, and its bytes when they are needed */
@@ -18,6 +19,12 @@ export interface BackupInfo {
 export interface LoadIssue {
   file: string;
   message: string;
+}
+
+/** The audit log as the folder holds it: the month files (audit/<YYYY-MM>.jsonl) in order, and the names of any other files in audit/ */
+export interface AuditLog {
+  months: { month: string; text: string }[];
+  others: string[];
 }
 
 /** A failed storage operation: what went wrong, and the exception it came from (if any) */
@@ -71,12 +78,16 @@ export interface Repository {
   loadItems(): Promise<Result<{ items: ItemFile[]; issues: LoadIssue[] }, StorageError>>;
   /** Writes items/<id>.json, with the same conflict check and merge as `saveCompany` */
   saveItem(item: ItemFile): Promise<Result<ItemFile, StorageError>>;
-  /** All quotes and invoices, deleted ones included; a broken file is reported like a contact */
-  loadDocuments(): Promise<Result<{ documents: DocumentFile[]; issues: LoadIssue[] }, StorageError>>;
+  /**
+   * All quotes and invoices, deleted ones included; a broken file is reported like a contact. `changed`: the issued
+   * documents whose file no longer matches the hash of the record written on issue (ADR 0009); they are loaded anyway.
+   */
+  loadDocuments(): Promise<Result<{ documents: DocumentFile[]; issues: LoadIssue[]; changed: DocumentId[] }, StorageError>>;
   /**
    * Writes documents/<id>.json, with the same conflict check and merge as `saveCompany`; a quote never merges with an
-   * invoice. An issued invoice or a finalized quote in the folder is never overwritten: a draft saved over it gets the
-   * issued one back, and one issued with another number stops the save (`conflict`).
+   * invoice. An issued invoice or a finalized quote in the folder is never overwritten, not even with itself: a draft
+   * or the issued document saved over it gets the one in the folder back, and one issued with another number stops the
+   * save (`conflict`).
    */
   saveDocument(document: DocumentFile): Promise<Result<DocumentFile, StorageError>>;
   /** All payments, deleted ones included; a broken file is reported like a contact */
@@ -108,8 +119,13 @@ export interface Repository {
   /** Writes the PDF of a range once: an existing file of that name is never replaced (`conflict`) */
   writeIssuedFile(range: NumberRange, name: string, data: Uint8Array): Promise<Result<void, StorageError>>;
   readIssuedFile(range: NumberRange, name: string): Promise<Result<Uint8Array, StorageError>>;
-  /** Adds a line to audit/<YYYY-MM>.jsonl */
+  /**
+   * Adds a line to audit/<YYYY-MM>.jsonl, with `prev`: the hash of the line before it in the log (ADR 0009). Appends
+   * run one at a time, and each reads the file right before writing it, so that none is lost to another (#73).
+   */
   appendAudit(month: string, entry: AuditEntry): Promise<Result<void, StorageError>>;
+  /** Every file of audit/, read in turn with the appends */
+  readAuditLog(): Promise<Result<AuditLog, StorageError>>;
   writeBackup(name: string, snapshot: BackupSnapshot): Promise<Result<void, StorageError>>;
   listBackups(): Promise<Result<BackupInfo[], StorageError>>;
   /** Physical removal: only maintenance.ts calls it, for backups beyond the retention */

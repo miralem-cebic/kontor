@@ -36,7 +36,7 @@ Playwright uses the installed Chrome (`channel: 'chrome'`), so no browsers are d
 `.claude/settings.json` applies to everyone who opens the repository in Claude Code. Personal permissions belong in `.claude/settings.local.json`, which git ignores.
 
 - Allowed without asking: the scripts of the definition of done (`npm run verify`, `verify:full`, `typecheck`, `lint`, `lint:md`, `test`, `test:e2e`, `build`, `check:file`), `npm test`, and reading the git status, diff and log. Any other `npm run` asks first. A script that an agent has changed in `package.json` still runs without asking, but the change itself needed an approval.
-- Denied: reading `.env` files, and a force push in every form (`--force`, `--force-with-lease`, `-f`, a `+` refspec). The ruleset of `main` blocks force pushes on GitHub anyway; the deny rules stop an agent before it tries.
+- Denied: reading `.env` files, and a push with `--force` (also `--force-with-lease`), `-f` as an option of its own, a `+` refspec or `--mirror`, also after a global option such as `git -C <dir>`. Combined short options such as `-uf` are not matched, and a rule on the command text never covers every spelling. The ruleset of `main` blocks force pushes on GitHub regardless; the deny rules stop an agent before it tries.
 
 ## Lint rules and CI
 

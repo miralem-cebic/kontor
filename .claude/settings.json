@@ -15,11 +15,11 @@
     "deny": [
       "Read(./.env)",
       "Read(./.env.*)",
-      "Bash(git push --force*)",
-      "Bash(git push * --force*)",
-      "Bash(git push -f*)",
-      "Bash(git push * -f*)",
-      "Bash(git push *+*)"
+      "Bash(git *push*--force*)",
+      "Bash(git *push -f*)",
+      "Bash(git *push * -f*)",
+      "Bash(git *push*+*)",
+      "Bash(git *push*--mirror*)"
     ]
   }
 }

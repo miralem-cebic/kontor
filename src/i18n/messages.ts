@@ -1923,6 +1923,7 @@ const MESSAGES_SRC = {
     en: 'What was not saved yet in this window was kept first. To go on working here, open the company here again.',
   },
   'start.openHere': { de: 'Hier öffnen', en: 'Open here' },
+  'start.filesRead': { de: '{read} von {total} Dateien gelesen', en: '{read} of {total} files read' },
 
   'toast.copyRejected': {
     de: 'Eine Notfallkopie im Browser stammte nicht von diesem Ordner oder aus einer älteren kontor-Version. Sie wurde nicht übernommen und gelöscht.',

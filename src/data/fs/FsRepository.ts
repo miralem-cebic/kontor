@@ -119,11 +119,25 @@ const sameBytes = (a: Uint8Array, b: Uint8Array): boolean => a.length === b.leng
 /** What identifies the state of a file: a change of the time in either direction or of the size is a change */
 const stampOf = (file: File): string => `${file.lastModified}:${file.size}`;
 
+/** Told after each record file that was read (or could not be): how many so far, and how many were listed so far */
+export type ReadListener = (read: number, total: number) => void;
+
 export class FsRepository implements Repository {
   /** Path → stamp (lastModified and size) at the last read or write, to notice changes made by someone else */
   readonly known = new Map<string, string>();
+  /** The record files read while a listener watches (#87); the collections list their files as they start, so the total grows */
+  private reads: { read: number; total: number; listener: ReadListener } | null = null;
 
   constructor(private readonly root: FileSystemDirectoryHandle) {}
+
+  /** Tells the listener how far the loading of the collections got, until the returned function is called (#87) */
+  watchReads(listener: ReadListener): () => void {
+    const reads = { read: 0, total: 0, listener };
+    this.reads = reads;
+    return () => {
+      if (this.reads === reads) this.reads = null;
+    };
+  }
 
   private async stampAt(dir: FileSystemDirectoryHandle, name: string): Promise<string> {
     return stampOf(await (await dir.getFileHandle(name)).getFile());
@@ -347,6 +361,11 @@ export class FsRepository implements Repository {
     const entries: [string, FileSystemFileHandle][] = [];
     for await (const [name, h] of dir.entries()) if (h.kind === 'file' && RECORD_FILE.test(name)) entries.push([name, h as FileSystemFileHandle]);
     entries.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    const reads = this.reads;
+    if (reads) {
+      reads.total += entries.length;
+      reads.listener(reads.read, reads.total);
+    }
     const results = await mapPool(entries, READ_CONCURRENCY, async ([name, handle]): Promise<{ record: T } | { issue: LoadIssue }> => {
       const path = `${dirName}/${name}`;
       try {
@@ -357,6 +376,8 @@ export class FsRepository implements Repository {
         return { record };
       } catch (e) {
         return { issue: { file: path, message: e instanceof Error ? e.message : String(e) } };
+      } finally {
+        if (reads && this.reads === reads) reads.listener(++reads.read, reads.total);
       }
     });
     const records: T[] = [];

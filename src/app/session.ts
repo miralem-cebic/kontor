@@ -46,6 +46,8 @@ interface SessionState {
   setupCancelable: boolean;
   /** In `busy`: true when this window had the company open and another window took it over */
   takenOver: boolean;
+  /** In `loading`: how many record files were read and listed so far (#87); null before the first was listed */
+  progress: { read: number; total: number } | null;
 }
 
 export const useSession = create<SessionState>()(() => ({
@@ -55,6 +57,7 @@ export const useSession = create<SessionState>()(() => ({
   error: null,
   setupCancelable: false,
   takenOver: false,
+  progress: null,
 }));
 const set = useSession.setState;
 
@@ -233,8 +236,30 @@ async function openLoaded(r: FsRepository, entry: CompanyEntry, company: Company
   if (useSession.getState().phase !== 'ready') releaseLock();
 }
 
+/** How often the start screen is told how many files were read: often enough to see it move, seldom enough to cost nothing */
+const PROGRESS_EVERY_MS = 100;
+
+/**
+ * Shows on the start screen how many record files were read (#87), until the returned function is called. Each read is
+ * a round trip to the browser that ends in a task of its own, so the page repaints between reads without extra yields.
+ */
+function showProgress(r: FsRepository): () => void {
+  let shownAt = -Infinity;
+  const stop = r.watchReads((read, total) => {
+    const now = Date.now();
+    if (read < total && now - shownAt < PROGRESS_EVERY_MS) return;
+    shownAt = now;
+    set({ progress: { read, total } });
+  });
+  return () => {
+    stop();
+    set({ progress: null });
+  };
+}
+
 /** Opens the company: its records, the persister, a recovered emergency copy, the logo, the backup */
 async function openRecords(r: FsRepository, entry: CompanyEntry, company: CompanyFile) {
+  const hideProgress = showProgress(r);
   // the collections are independent, so they are read at the same time (#87); the first failure in this order is reported
   const [loadedContacts, loadedItems, loadedDocuments, loadedPayments, loadedDunnings, loadedQuoteStatuses, loadedExpenses, loadedPayouts] = await Promise.all([
     r.loadContacts(),
@@ -246,6 +271,7 @@ async function openRecords(r: FsRepository, entry: CompanyEntry, company: Compan
     r.loadExpenses(),
     r.loadPayouts(),
   ]);
+  hideProgress();
   if (!loadedContacts.ok) return set({ phase: 'failed', error: loadedContacts.error.kind, currentId: company.id });
   if (!loadedItems.ok) return set({ phase: 'failed', error: loadedItems.error.kind, currentId: company.id });
   if (!loadedDocuments.ok) return set({ phase: 'failed', error: loadedDocuments.error.kind, currentId: company.id });

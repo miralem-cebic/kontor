@@ -218,6 +218,27 @@ describe('reading many records (#87)', () => {
     expect(contacts.map((c) => c.id)).toEqual(ids);
     expect(issues.map((i) => i.file)).toEqual(['contacts/00000000-0000-4000-8000-000000000000.json', 'contacts/ffffffff-ffff-4fff-8fff-ffffffffffff.json']);
   });
+
+  it('reports the files read and the files listed while the collections load, broken files included', async () => {
+    for (let i = 0; i < 30; i++) must(await repo.saveContact(makeContact(sampleContact({ name: `C${i}`, customerNumber: `K-${i}` }))));
+    for (let i = 0; i < 20; i++) must(await repo.saveItem(makeItem(sampleItem({ name: `I${i}`, number: `A-${i}` }))));
+    const contacts = await root.getDirectoryHandle('contacts');
+    ((await contacts.getFileHandle('00000000-0000-4000-8000-000000000000.json', { create: true })) as MemFile).content = new Blob(['{']);
+    const reader = new FsRepository(root.asHandle());
+    const seen: { read: number; total: number }[] = [];
+    const stop = reader.watchReads((read, total) => seen.push({ read, total }));
+    await Promise.all([reader.loadContacts(), reader.loadItems()]);
+    stop();
+    expect(seen.at(-1)).toEqual({ read: 51, total: 51 });
+    for (const [i, p] of seen.entries()) {
+      expect(p.read).toBeLessThanOrEqual(p.total);
+      if (i > 0) expect(p.read).toBeGreaterThanOrEqual(seen[i - 1]!.read);
+    }
+    // once stopped, a later load reports nothing
+    const before = seen.length;
+    await reader.loadContacts();
+    expect(seen).toHaveLength(before);
+  });
 });
 
 describe('items in the folder', () => {

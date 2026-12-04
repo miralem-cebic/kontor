@@ -31,12 +31,20 @@ The project should not live inside a synced folder such as OneDrive, because `no
 
 Playwright uses the installed Chrome (`channel: 'chrome'`), so no browsers are downloaded. `HEADED=1` shows the window.
 
+## Claude Code
+
+`.claude/settings.json` applies to everyone who opens the repository in Claude Code. Personal permissions belong in `.claude/settings.local.json`, which git ignores.
+
+- Allowed without asking: the scripts of the definition of done (`npm run verify`, `verify:full`, `typecheck`, `lint`, `lint:md`, `test`, `test:e2e`, `build`, `check:file`), `npm test`, and reading the git status, diff and log. Any other `npm run` asks first. A script that an agent has changed in `package.json` still runs without asking, but the change itself needed an approval.
+- Denied: reading `.env` files, and a push with `--force` (also `--force-with-lease`), `-f` as an option of its own, a `+` refspec or `--mirror`, also after a global option such as `git -C <dir>`. Combined short options such as `-uf` are not matched, and a rule on the command text never covers every spelling. The ruleset of `main` blocks force pushes on GitHub regardless; the deny rules stop an agent before it tries.
+
 ## Lint rules and CI
 
 `eslint.config.js` starts from `@eslint/js` and `typescript-eslint` recommended. On top of that:
 
 - `react-hooks/rules-of-hooks` is an error; `react-hooks/exhaustive-deps` is a warning. Because `npm run lint` runs with `--max-warnings 0`, that warning blocks as well: fix the dependency list, or explain a deliberate exception in a comment next to a disable directive.
-- In `src/`: `no-non-null-assertion` and `no-explicit-any` are errors; type-aware `switch-exhaustiveness-check` and `no-floating-promises` are errors. Tests keep the looser defaults.
+- In `src/`: `no-non-null-assertion` and `no-explicit-any` are errors; type-aware `switch-exhaustiveness-check` and `no-floating-promises` are errors. `consistent-type-assertions` allows `as` but not on an object literal (annotate the variable instead), and a type asserted onto `JSON.parse(...)` is an error: parsed content is `unknown` until `src/data/validate.ts` has checked it (`as unknown` is fine). `tests/unit/lintRules.test.ts` checks these two. Tests keep the looser defaults.
+- `tsconfig.json` has `verbatimModuleSyntax` (a type-only import is written `import type` or `{ type X }`) and `noImplicitOverride` (a method that overrides one of the base class needs `override`).
 
 CI (`.github/workflows/ci.yml`) runs these jobs for every pull request and for `main`:
 
@@ -45,15 +53,22 @@ CI (`.github/workflows/ci.yml`) runs these jobs for every pull request and for `
 | `pr-title` | Conventional Commits check of the pull request title (cannot be run locally) | yes |
 | `markdown-lint` | markdownlint-cli2 on `**/*.md`; locally `npm run lint:md` | yes |
 | `e2e` | `npm run build`, `npm run check:file`, `npx playwright test` in the Chrome of the runner image; locally `npm run test:e2e` | yes |
-| `build / package` | `.github/workflows/build.yml`: typecheck, lint, tests, build, then `npm audit --omit=dev --audit-level=high`, then the zip with its SHA-256 | yes |
-| `docker` | Builds the container image and runs `scripts/docker-smoke.sh` against it, see "Container image" | no |
-| `conformance` | Checks the repository against [engineering-baseline](https://github.com/miralem-cebic/engineering-baseline), see below | no |
+| `build / package` | `.github/workflows/build.yml`: typecheck, lint, tests, build, then `npm audit --omit=dev --audit-level=high` (and `npm audit --audit-level=high` for all dependencies as a warning only), then the zip with its SHA-256 and the SBOM | yes |
+| `docker / image` | Builds the container image and runs `scripts/docker-smoke.sh` against it, see "Container image" | no |
+| `conformance / check` | Checks the repository against [engineering-baseline](https://github.com/miralem-cebic/engineering-baseline), see below | yes |
 
-`npm run verify` covers the Markdown lint and everything in `build / package` except `npm audit` (it needs the network). It does not cover `e2e` (use `npm run verify:full`), `pr-title`, `docker` or `conformance`. Both workflows read the Node version from `.nvmrc`.
+`npm run verify` covers the Markdown lint and everything in `build / package` except `npm audit` (it needs the network). It does not cover `e2e` (use `npm run verify:full`), `pr-title`, `docker` or `conformance`. Both workflows read the Node version from `.nvmrc`. The required checks are set in the ruleset of `main`, see "Repository settings" in [CONTRIBUTING.md](CONTRIBUTING.md#repository-settings-maintainers).
+
+Supply chain of the build:
+
+- Every action in `.github/workflows/` is pinned to a full commit SHA with its version in a comment (`uses: actions/checkout@<sha> # v7.0.1`). Dependabot updates both.
+- Dependabot proposes updates every Monday for npm (minor and patch grouped into one pull request for production and one for development dependencies, a major update alone), GitHub Actions and the Docker base images. Why each package is there, and what is held back, is in [docs/dependencies.md](docs/dependencies.md).
+- CI and the Dockerfile install with `npm ci --ignore-scripts`, so no install script of a dependency runs while `dist/` is built.
+- A release publishes an SBOM of the bundled packages (`npm sbom`, CycloneDX) and signed build provenance for the zip and the SBOM (`actions/attest`, job `attest` in `release.yml`).
 
 ### Conformance (engineering-baseline)
 
-`baseline.json` in the repository root selects the rule set (`ecosystems`, `topology`), names the baseline version and lists the waivers. The `conformance` job runs the baseline checker against the repository and fails on a violated `must` rule (`strict: false`, so `should` rules are reported but do not fail the job). The job and the checker are pinned to a fixed version; the comment above the job in `ci.yml` explains how to update both together with `baseline` in `baseline.json`.
+`baseline.json` in the repository root selects the rule set (`ecosystems`, `topology`), names the baseline version and lists the waivers. The `conformance` job runs the baseline checker against the repository and fails on a violated `must` rule (`strict: false`, so `should` rules are reported but do not fail the job). The job and the checker are pinned to a fixed version; the comment above the job in `ci.yml` explains how to update both together with `baseline` in `baseline.json`. `conformance / check` is a required check. Every rule passes, the `proposed` ones included; the `REPO-*` rules need a token and are skipped in CI, the settings they check are listed in [CONTRIBUTING.md](CONTRIBUTING.md#repository-settings-maintainers).
 
 To run it locally after `npm ci` (the ESLint-based rules need `node_modules`):
 

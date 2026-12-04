@@ -63,6 +63,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Small business (§ 19 UStG): an invoice can be for a service whose place of supply is abroad (§ 3a UStG). It shows no VAT and the note of § 3a instead of the note of § 19 UStG. Every other choice of a small business stays "no VAT, § 19".
 
+- Releases carry an SBOM (`kontor-<version>.cdx.json`, CycloneDX: the packages bundled into the app) and signed build provenance for the zip and the SBOM (#84). `gh attestation verify kontor-<version>.zip -R miralem-cebic/kontor` checks that a download was built by the release workflow of this repository. The app itself does not change.
+
 ### Changed
 
 - Opening a company is faster (#87): the files of a collection are read 16 at a time instead of one after the other, and the eight collections (contacts, items, documents, payments, dunnings, quote decisions, expenses, payouts) are read at the same time. In a test with 5,000 files this is about four times faster. The records and the unreadable files are listed in the order of the file names. No format change. A progress display on the start screen is not part of this change yet.

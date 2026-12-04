@@ -339,6 +339,14 @@ export function layoutDocument(c: DocumentContent, m: Metrics, options: { logo: 
   flow.paragraph(c.subject, SIZE.subject, 'bold', 'text', 3 * MM);
   flow.paragraph(c.intro, SIZE.body, 'regular', 'text', 4 * MM);
 
+  // the organiser an invoice is issued on behalf of (F33), kept together on one page
+  if (c.organiser) {
+    const lines = c.organiser.lines.flatMap((l) => wrap(l, RIGHT - LEFT, 'regular', SIZE.body, m));
+    flow.ensure((lines.length + 1) * lineHeight(SIZE.body) + 1 * MM);
+    flow.paragraph(c.organiser.heading, SIZE.body, 'bold', 'text', 1 * MM);
+    flow.paragraph(c.organiser.lines.join('\n'), SIZE.body, 'regular', 'text', 4 * MM);
+  }
+
   // the lines
   if (c.table.rows.length > 0) {
     const firstRow = c.table.rows[0];

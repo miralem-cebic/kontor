@@ -60,7 +60,12 @@ export function IssuedInvoiceView({ invoice, onDone, onOpen, onCopy }: Props) {
   const [confirmCancel, setConfirmCancel] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus(), []);
-  const service = invoice.service.kind === 'date' ? formatDate(invoice.service.date) : `${formatDate(invoice.service.start)} – ${formatDate(invoice.service.end)}`;
+  const time = invoice.serviceTime;
+  const at = (date: string, clock: string) => (clock ? `${formatDate(date)}, ${clock}` : formatDate(date));
+  const service =
+    invoice.service.kind === 'date'
+      ? at(invoice.service.date, time ? [time.start, time.end].filter(Boolean).join('–') : '')
+      : `${at(invoice.service.start, time?.start ?? '')} – ${at(invoice.service.end, time?.end ?? '')}`;
   // a cancelled invoice is no longer due, and a cancellation is not paid
   const open = !cancels && !cancellation;
 
@@ -86,6 +91,7 @@ export function IssuedInvoiceView({ invoice, onDone, onOpen, onCopy }: Props) {
           <h2 id="issued-facts">{t('invoices.sectionInvoice')}</h2>
           <dl className="facts">
             <Fact label={t('documents.customer')}>{snapshot.customer.name}</Fact>
+            {snapshot.organiser && <Fact label={t('invoices.organiser')}>{snapshot.organiser.name}</Fact>}
             {cancels && (
               <Fact label={t('invoices.cancels')}>
                 <InvoiceRef id={cancels.id} number={cancels.number} date={cancels.date} onOpen={onOpen} />
@@ -99,6 +105,9 @@ export function IssuedInvoiceView({ invoice, onDone, onOpen, onCopy }: Props) {
             {invoice.subject && <Fact label={t('documents.subject')}>{invoice.subject}</Fact>}
             <Fact label={t('invoices.date')}>{formatDate(invoice.date)}</Fact>
             <Fact label={invoice.service.kind === 'date' ? t('invoices.serviceDate') : t('invoices.servicePeriodLabel')}>{service}</Fact>
+            {invoice.serviceLocation && <Fact label={t('invoices.serviceLocation')}>{invoice.serviceLocation}</Fact>}
+            {invoice.ticketNumber && <Fact label={t('invoices.ticketNumber')}>{invoice.ticketNumber}</Fact>}
+            {invoice.participant && <Fact label={t('invoices.participant')}>{invoice.participant}</Fact>}
             {open && <Fact label={t('invoices.colDue')}>{formatDate(dueDate(invoice))}</Fact>}
             {!cancels && <Fact label={t('invoices.account')}>{`${accountName(snapshot.account)} · ${accountDetail(snapshot.account)}`}</Fact>}
             <Fact label={t('invoices.issuedAt')}>{fmt(new Date(issued.issuedAt), 'Pp')}</Fact>

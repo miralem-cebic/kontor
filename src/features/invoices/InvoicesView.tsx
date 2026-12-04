@@ -3,6 +3,7 @@ import { Choice, Row, SelectField, TextArea, TextField } from '../../components/
 import { Icon } from '../../components/Icon';
 import { ExportCsvButton } from '../export/ExportCsvButton';
 import { JumpNav, type JumpSection } from '../../components/JumpNav';
+import { byContactName } from '../../domain/contact';
 import { isIsoDate, isoDateOf } from '../../domain/dates';
 import { taxParams } from '../../domain/tax/params';
 import { draftTotals, hasNegativeRate, type LineFieldPath } from '../../domain/document';
@@ -113,7 +114,7 @@ function NewInvoice({ fromQuote, copyOf, onDone }: { fromQuote: DocumentId | nul
   const start = () => {
     const termDays = company.invoiceDefaults.paymentTermDays;
     const today = isoDateOf(new Date());
-    if (copy) return invoiceDraftFromCopy(copy.invoice.customerId, copy.invoice.accountId, copy.invoice, today, currentLang(), newLineKey);
+    if (copy) return invoiceDraftFromCopy(copy.invoice, copy.invoice, today, currentLang(), newLineKey);
     const base = emptyInvoiceDraft(today, company.bank.defaultAccountId, termDays);
     if (!quote) return base;
     const customer = [...contacts.values()].find((c) => c.id === quote.customerId);
@@ -133,7 +134,7 @@ function EditExisting({ id, onDone, onOpen, onCopy }: { id: DocumentId; onDone: 
   }, [invoice, onDone]);
   if (!invoice || !company) return null;
   if (invoice.issued) return <IssuedInvoiceView invoice={{ ...invoice, issued: invoice.issued }} onDone={onDone} onOpen={onOpen} onCopy={onCopy} />;
-  const start = () => draftFromInvoice(invoice.customerId, invoice.accountId, invoice, currentLang(), newLineKey);
+  const start = () => draftFromInvoice(invoice, invoice, currentLang(), newLineKey);
   return <InvoiceEditor company={company} invoice={invoice} quote={source && isQuote(source) ? source : null} copyOf={null} start={start} onDone={onDone} />;
 }
 
@@ -306,6 +307,7 @@ function InvoiceEditor({ company, invoice, quote, copyOf, start, onDone }: Edito
 
   const customer = findContact(draft.customerId);
   const account = findAccount(draft.accountId);
+  const organiser = draft.organiserId ? findContact(draft.organiserId) : undefined;
   const treatment = effectiveTaxTreatment(draft.taxTreatment, smallBusiness);
   // a small business chooses between no VAT (§ 19) and a service not taxable in Germany; a regular business has every treatment
   const treatmentOptions = smallBusiness
@@ -328,12 +330,18 @@ function InvoiceEditor({ company, invoice, quote, copyOf, start, onDone }: Edito
     customer: customer ?? null,
     ownVatId: company.tax.vatId,
     accountActive: !!account && !account.deletedAt,
+    organiserActive: !draft.organiserId || (!!organiser && !organiser.deletedAt),
     smallBusinessRefusal: refusal,
   });
   const due = draftDueDate(draft);
   // a small business has no VAT to explain; the hint is for a service not taxable in Germany
   const treatmentHint = smallBusiness && treatment === 'standard' ? null : taxTreatmentHint(treatment, customer?.address?.country ?? null);
   const options = customerOptions(contacts, draft.customerId);
+  // any contact can be the organiser, whatever its roles
+  const organiserOptions = [...contacts.values()]
+    .filter((c) => !c.deletedAt || c.id === draft.organiserId)
+    .sort(byContactName)
+    .map((c) => ({ value: c.id as string, label: c.deletedAt ? t('documents.customerDeleted', { name: c.name }) : c.name }));
   const accountOptions = company.bank.accounts
     .filter((a) => !a.deletedAt || a.id === draft.accountId)
     .map((a) => {
@@ -342,6 +350,7 @@ function InvoiceEditor({ company, invoice, quote, copyOf, start, onDone }: Edito
     });
   const sections: JumpSection[] = [
     { id: 'invoice-sec-head', title: t('invoices.sectionInvoice'), icon: 'invoice' },
+    { id: 'invoice-sec-event', title: t('invoices.sectionEvent'), icon: 'building' },
     { id: 'invoice-sec-lines', title: t('lines.title'), icon: 'item' },
     { id: 'invoice-sec-tax', title: t('invoices.sectionTax'), icon: 'tax' } as const,
     { id: 'invoice-sec-payment', title: t('invoices.sectionPayment'), icon: 'expense' },
@@ -364,8 +373,9 @@ function InvoiceEditor({ company, invoice, quote, copyOf, start, onDone }: Edito
       focusFirstError('invoice-form');
       return null;
     }
-    if (invoice) updateInvoice(invoice.id, chosen.id, paidTo.id, r.value.content);
-    return { id: invoice ? invoice.id : addInvoice(chosen.id, paidTo.id, r.value.content, quote?.id ?? null), customerName: chosen.name };
+    const organiserId = r.value.organiserId ? (findContact(r.value.organiserId)?.id ?? null) : null;
+    if (invoice) updateInvoice(invoice.id, chosen.id, paidTo.id, organiserId, r.value.content);
+    return { id: invoice ? invoice.id : addInvoice(chosen.id, paidTo.id, organiserId, r.value.content, quote?.id ?? null), customerName: chosen.name };
   };
 
   const save = () => {
@@ -462,6 +472,59 @@ function InvoiceEditor({ company, invoice, quote, copyOf, start, onDone }: Edito
               <TextField label={t('invoices.leitwegId')} hint={t('invoices.leitwegIdHint')} value={draft.leitwegId} onChange={(leitwegId) => set({ leitwegId })} error={e('leitwegId')} maxLength={INVOICE_LIMITS.leitwegId} />
             </Row>
             <TextArea label={t('documents.introText')} hint={t('documents.introTextHint')} value={draft.introText} onChange={(introText) => set({ introText })} error={e('introText')} maxLength={INVOICE_LIMITS.text} />
+          </section>
+
+          <section className="card" id="invoice-sec-event" aria-labelledby="invoice-event">
+            <h2 id="invoice-event" tabIndex={-1}>
+              {t('invoices.sectionEvent')}
+            </h2>
+            <p className="f-hint">{t('invoices.eventHint')}</p>
+            <Row>
+              <TextField
+                className="w-time"
+                type="time"
+                label={t('invoices.serviceStartTime')}
+                value={draft.serviceStartTime}
+                onChange={(serviceStartTime) => set({ serviceStartTime })}
+                error={e('serviceStartTime')}
+              />
+              <TextField
+                className="w-time"
+                type="time"
+                label={t('invoices.serviceEndTime')}
+                hint={draft.serviceKind === 'period' ? t('invoices.serviceEndTimeHint') : undefined}
+                value={draft.serviceEndTime}
+                onChange={(serviceEndTime) => set({ serviceEndTime })}
+                error={e('serviceEndTime')}
+              />
+            </Row>
+            <TextField
+              label={t('invoices.serviceLocation')}
+              hint={t('invoices.serviceLocationHint')}
+              value={draft.serviceLocation}
+              onChange={(serviceLocation) => set({ serviceLocation })}
+              error={e('serviceLocation')}
+              maxLength={INVOICE_LIMITS.serviceLocation}
+            />
+            <Row>
+              <TextField label={t('invoices.ticketNumber')} value={draft.ticketNumber} onChange={(ticketNumber) => set({ ticketNumber })} error={e('ticketNumber')} maxLength={INVOICE_LIMITS.ticketNumber} />
+              <TextField
+                label={t('invoices.participant')}
+                hint={t('invoices.participantHint')}
+                value={draft.participant}
+                onChange={(participant) => set({ participant })}
+                error={e('participant')}
+                maxLength={INVOICE_LIMITS.participant}
+              />
+            </Row>
+            <SelectField
+              label={t('invoices.organiser')}
+              hint={t('invoices.organiserHint')}
+              value={draft.organiserId}
+              options={[{ value: '', label: t('invoices.organiserNone') }, ...organiserOptions]}
+              onChange={(organiserId) => set({ organiserId })}
+              error={e('organiserId')}
+            />
           </section>
 
           <section className="card" id="invoice-sec-lines" aria-labelledby="invoice-lines">

@@ -17,7 +17,7 @@ import { sampleAccount, sampleContact, sampleInvoice, sampleIssued, sampleProfil
 function issuedInvoice(customer: 'company' | 'person' = 'company'): InvoiceFile & { issued: IssuedInfo } {
   const contact = customer === 'person' ? sampleContact({ kind: 'person', nameLine2: '', contactPerson: '', vatId: '' }) : sampleContact();
   const draft = makeInvoice(makeContact(contact).id, newAccountId(), sampleInvoice(), null);
-  return { ...draft, issued: sampleIssued('RE-2026-0001', { snapshot: { company: sampleProfile(), customer: contact, account: sampleAccount() } }) };
+  return { ...draft, issued: sampleIssued('RE-2026-0001', { snapshot: { company: sampleProfile(), customer: contact, account: sampleAccount(), organiser: null } }) };
 }
 
 /** A dunning of the invoice as the planning writes it */

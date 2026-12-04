@@ -575,11 +575,11 @@ describe('Persister with invoices', () => {
     const customer = A.addContact(sampleContact());
     const account = A.useApp.getState().company!.bank.defaultAccountId;
     const quoteId = A.addQuote(customer, sampleQuote());
-    const id = A.addInvoice(customer, account, sampleInvoice(), quoteId);
+    const id = A.addInvoice(customer, account, null, sampleInvoice(), quoteId);
     await persister.flush();
     expect((await documentsOnDisk()).find((d) => d.id === id)).toMatchObject({ kind: 'invoice', quoteId, accountId: account });
 
-    A.updateInvoice(id, customer, account, sampleInvoice({ paymentTermDays: 30 }));
+    A.updateInvoice(id, customer, account, null, sampleInvoice({ paymentTermDays: 30 }));
     const stamped = A.useApp.getState().documents.get(id)!;
     expect(stamped.kind === 'invoice' && stamped.fieldUpdatedAt.paymentTermDays! > stamped.createdAt).toBe(true);
     expect(stamped.kind === 'invoice' && stamped.fieldUpdatedAt.service).toBe(stamped.createdAt);
@@ -595,10 +595,10 @@ describe('Persister with invoices', () => {
     const customer = A.addContact(sampleContact());
     const account = A.useApp.getState().company!.bank.defaultAccountId;
     const quoteId = A.addQuote(customer, sampleQuote());
-    const invoiceId = A.addInvoice(customer, account, sampleInvoice(), null);
+    const invoiceId = A.addInvoice(customer, account, null, sampleInvoice(), null);
     const before = A.useApp.getState().documents;
     A.updateQuote(invoiceId, customer, sampleQuote({ subject: 'X' }));
-    A.updateInvoice(quoteId, customer, account, sampleInvoice({ subject: 'X' }));
+    A.updateInvoice(quoteId, customer, account, null, sampleInvoice({ subject: 'X' }));
     expect(A.useApp.getState().documents).toBe(before);
   });
 });
@@ -607,12 +607,12 @@ describe('issued invoices in the store', () => {
   it('can be neither changed nor deleted', () => {
     const customer = A.addContact(sampleContact());
     const account = A.useApp.getState().company!.bank.defaultAccountId;
-    const id = A.addInvoice(customer, account, sampleInvoice(), null);
+    const id = A.addInvoice(customer, account, null, sampleInvoice(), null);
     const draft = A.useApp.getState().documents.get(id);
     if (draft?.kind !== 'invoice') throw new Error('expected an invoice');
     A.putIssuedDocument({ ...draft, issued: sampleIssued() });
     const issued = A.useApp.getState().documents.get(id);
-    A.updateInvoice(id, customer, account, sampleInvoice({ subject: 'X' }));
+    A.updateInvoice(id, customer, account, null, sampleInvoice({ subject: 'X' }));
     A.deleteDocument(id);
     expect(A.useApp.getState().documents.get(id)).toBe(issued);
   });

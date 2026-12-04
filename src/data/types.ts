@@ -172,8 +172,13 @@ export interface QuoteFile extends QuoteContent {
 const INVOICE_MERGEABLE: Record<InvoiceMergeableField, true> = {
   customerId: true,
   accountId: true,
+  organiserId: true,
   date: true,
   service: true,
+  serviceTime: true,
+  serviceLocation: true,
+  ticketNumber: true,
+  participant: true,
   paymentTermDays: true,
   taxTreatment: true,
   orderReference: true,
@@ -186,7 +191,7 @@ const INVOICE_MERGEABLE: Record<InvoiceMergeableField, true> = {
   deletedAt: true,
 };
 export const INVOICE_MERGEABLE_FIELDS = keysOf(INVOICE_MERGEABLE);
-export type InvoiceMergeableField = keyof InvoiceContent | 'customerId' | 'accountId' | 'deletedAt';
+export type InvoiceMergeableField = keyof InvoiceContent | 'customerId' | 'accountId' | 'organiserId' | 'deletedAt';
 
 /** The invoice a cancellation cancels, with its number and date, so that the cancellation says what it cancels by itself */
 export interface CancelledInvoice {
@@ -205,6 +210,11 @@ export interface InvoiceFile extends InvoiceContent {
   customerId: ContactId;
   /** The account of the company the invoice is paid to; it may have been removed since */
   accountId: AccountId;
+  /**
+   * The contact the invoice names as the organiser of an event, on whose behalf it is issued (F33); null when none. Its
+   * profile goes into the snapshot when the invoice is issued. It changes neither the totals nor the tax treatment.
+   */
+  organiserId: ContactId | null;
   /** The quote the invoice was made from; null when it was written without one */
   quoteId: DocumentId | null;
   /**

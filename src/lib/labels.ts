@@ -59,6 +59,8 @@ const PROBLEM_KEY: Record<FieldProblem, MessageKey> = {
   feeNegative: 'problem.feeNegative',
   validUntil: 'problem.validUntil',
   periodEnd: 'problem.periodEnd',
+  time: 'problem.time',
+  timeEnd: 'problem.timeEnd',
   payerRemoved: 'payouts.problemPayerRemoved',
   supplierRemoved: 'expenses.problemSupplierRemoved',
   reverseChargeRate: 'expenses.problemReverseChargeRate',
@@ -227,6 +229,7 @@ const ISSUE_PROBLEM_KEY: Record<IssueProblem, MessageKey> = {
   customerVatId: 'issue.customerVatId',
   ownVatId: 'issue.ownVatId',
   accountRemoved: 'issue.accountRemoved',
+  organiserRemoved: 'issue.organiserRemoved',
   smallBusinessLimit: 'smallBusiness.issueLimit',
   smallBusinessPreviousYear: 'smallBusiness.issuePreviousYear',
 };

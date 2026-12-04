@@ -22,6 +22,11 @@ export interface PdfSource {
   customer: ContactProfile | null;
   /** The account the invoice is paid to; for a quote the company's default account */
   account: AccountDetails | null;
+  /**
+   * The organiser an invoice names (F33): the contact for a draft, the snapshot for an issued invoice; null when there is
+   * none. A quote never has one.
+   */
+  organiser: ContactProfile | null;
   /** The language of the document */
   lang: Lang;
   /** The number of an issued invoice or a finalized quote; null for a draft, which is marked as such */
@@ -68,6 +73,11 @@ export interface DocumentContent {
   title: string;
   subject: string;
   intro: string;
+  /**
+   * The block of the organiser an invoice is issued on behalf of (F33): a heading and the name, address and VAT ID,
+   * between the introduction and the lines; null when there is none. Any wording about it is the user's text.
+   */
+  organiser: { heading: string; lines: string[] } | null;
   table: {
     headers: Omit<TableRow, 'description'>;
     /** False when the document charges no VAT: then there is no rate column */
@@ -114,6 +124,25 @@ export function recipientLines(customer: ContactProfile | null, lang: Lang): str
     address ? `${address.postalCode} ${address.city}` : '',
     address && address.country !== 'DE' ? countryLine(address.country, lang) : '',
   ]);
+}
+
+/**
+ * The block of the organiser (F33): name lines, address and, abroad, the country, then the VAT ID. Not the contact
+ * person: the block names the party, it is not addressed to anyone. It changes nothing else of the document.
+ */
+function organiserBlock(organiser: ContactProfile, lang: Lang): { heading: string; lines: string[] } {
+  const { address } = organiser;
+  return {
+    heading: tIn(lang, 'pdf.organiser'),
+    lines: nonEmpty([
+      organiser.name,
+      organiser.nameLine2,
+      address?.street ?? '',
+      address ? `${address.postalCode} ${address.city}` : '',
+      address && address.country !== 'DE' ? countryLine(address.country, lang) : '',
+      organiser.vatId ? `${tIn(lang, 'pdf.vatId')} ${organiser.vatId}` : '',
+    ]),
+  };
 }
 
 /** A file name for the download: letters and digits of the parts, joined by "_" */
@@ -255,6 +284,7 @@ export function documentContent(src: PdfSource): DocumentContent {
     title,
     subject: doc.subject,
     intro: doc.introText,
+    organiser: isInvoice && src.organiser ? organiserBlock(src.organiser, lang) : null,
     table: {
       headers: tableHeaders(lang),
       showRate: !note,
@@ -298,18 +328,33 @@ function quoteInfo(q: QuoteFile, customer: ContactProfile | null, number: string
   ];
 }
 
+/**
+ * The date or period of the service, with its time for an event (F32): "26.11.2026, 09:00–16:00 Uhr" on one day,
+ * "26.11.2026, 09:00 Uhr – 27.11.2026, 16:00 Uhr" over a period, where the start time is on the first day and the end
+ * time on the last.
+ */
+function serviceRow(inv: InvoiceFile, lang: Lang): InfoRow {
+  const time = inv.serviceTime;
+  const at = (date: string, t: string) => (t ? tIn(lang, 'pdf.atTime', { date: formatDate(date, lang), time: t }) : formatDate(date, lang));
+  switch (inv.service.kind) {
+    case 'date':
+      return { label: tIn(lang, 'pdf.serviceDate'), value: at(inv.service.date, time ? [time.start, time.end].filter(Boolean).join('–') : '') };
+    case 'period':
+      return { label: tIn(lang, 'pdf.servicePeriod'), value: `${at(inv.service.start, time?.start ?? '')} – ${at(inv.service.end, time?.end ?? '')}` };
+  }
+}
+
 function invoiceInfo(inv: InvoiceFile, customer: ContactProfile | null, number: string | null, lang: Lang): InfoRow[] {
-  const service =
-    inv.service.kind === 'date'
-      ? { label: tIn(lang, 'pdf.serviceDate'), value: formatDate(inv.service.date, lang) }
-      : { label: tIn(lang, 'pdf.servicePeriod'), value: `${formatDate(inv.service.start, lang)} – ${formatDate(inv.service.end, lang)}` };
   const optional = (label: MessageKey, value: string): InfoRow[] => (value ? [{ label: tIn(lang, label), value }] : []);
   // a cancellation names the invoice it cancels instead of a due date
   const reference = inv.cancels ? { label: tIn(lang, 'pdf.cancels'), value: inv.cancels.number } : { label: tIn(lang, 'pdf.dueDate'), value: formatDate(dueDate(inv), lang) };
   return [
     { label: tIn(lang, 'pdf.invoiceNumber'), value: number ?? tIn(lang, 'pdf.draftNumber') },
     { label: tIn(lang, 'pdf.invoiceDate'), value: formatDate(inv.date, lang) },
-    service,
+    serviceRow(inv, lang),
+    ...optional('pdf.serviceLocation', inv.serviceLocation),
+    ...optional('pdf.ticketNumber', inv.ticketNumber),
+    ...optional('pdf.participant', inv.participant),
     reference,
     ...optional('pdf.customerNumber', customer?.customerNumber ?? ''),
     ...customerContactRows(customer, lang),
@@ -372,6 +417,7 @@ export function dunningContent(src: DunningSource): DocumentContent {
     title,
     subject: tIn(lang, 'pdf.dunningSubject', { number, date: invoiceDate }),
     intro: tIn(lang, 'pdf.dunningIntro'),
+    organiser: null,
     table: { headers: tableHeaders(lang), showRate: false, rows: [] },
     totals,
     notes: nonEmpty(notes),

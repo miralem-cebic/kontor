@@ -1,10 +1,12 @@
 import { t } from '../../i18n';
+import { EurSection } from './EurSection';
 import { UstvaSection } from './UstvaSection';
 import { ZmSection } from './ZmSection';
 import { LoadIssuesNotice } from '../shell/LoadIssuesNotice';
 
-// The taxes area: filling aids for returns. For now the advance VAT return (R1) and the summary report (ZM, R8); the income tax prepayments (R2) and the
-// Anlage EÜR (R3) follow. Every figure is an estimate and a filling aid, not tax advice.
+// The taxes area: filling aids for returns. For now the advance VAT return (R1), the summary report (ZM, R8) and the lines of the
+// Anlage EÜR for the VAT cases (#34); the income tax prepayments (R2) and the rest of the Anlage EÜR (R3) follow. Every figure is an
+// estimate and a filling aid, not tax advice.
 
 export function TaxesView() {
   return (
@@ -16,6 +18,7 @@ export function TaxesView() {
       <LoadIssuesNotice />
       <UstvaSection />
       <ZmSection />
+      <EurSection />
     </div>
   );
 }

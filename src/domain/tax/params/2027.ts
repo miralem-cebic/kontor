@@ -50,6 +50,25 @@ export const PARAMS_2027: TaxYearParams = {
     // The services under § 3a Abs. 2 are always reported by quarter (Abs. 2) and do not count towards the sum.
     monthlySupplyLimit: cents(5_000_000),
   },
+  eur: {
+    // The form of 2026 until the BMF publishes the one for 2027 (`formYear` says so in the view). The official form "Anlage EÜR" 2026 and its instructions: BMF letter of 1 September 2026 (GZ IV C 6 - S 2142/00024/010/001),
+    // https://www.bundesfinanzministerium.de/Content/DE/Downloads/BMF_Schreiben/Steuerarten/Einkommensteuer/2026-09-01-anlage-EUER-2026.pdf
+    // read on 3 December 2026. tests/unit/eur.test.ts compares the lines with tests/fixtures/vat/eur-form-2026.ts.
+    formYear: 2026,
+    lines: {
+      smallBusinessIncome: { zeile: 12, kz: '111' }, // "Betriebseinnahmen als umsatzsteuerlicher Kleinunternehmer", the whole amount received
+      smallBusinessNotTaxable: { zeile: 13, kz: '119' }, // "davon nicht steuerbare Umsätze", for information
+      taxableIncome: { zeile: 15, kz: '112' }, // "Umsatzsteuerpflichtige Betriebseinnahmen", net
+      taxFreeIncome: { zeile: 16, kz: '103' }, // tax-free, not taxable, 0 %, or the recipient owes the tax under § 13b UStG
+      vatReceived: { zeile: 17, kz: '140' }, // "Vereinnahmte Umsatzsteuer", when received
+      vatRefunded: { zeile: 18, kz: '141' }, // "Vom Finanzamt erstattete ... Umsatzsteuer"
+      inputTaxPaid: { zeile: 58, kz: '185' }, // "Gezahlte und nach § 15 UStG abziehbare Vorsteuerbeträge", when paid; § 13b has none
+      vatPaid: { zeile: 59, kz: '186' }, // "An das Finanzamt gezahlte ... Umsatzsteuer", from the advance returns
+    },
+    // The instructions of lines 18 and 59: a refund or prepayment for the previous year that falls due and is paid "innerhalb von
+    // 10 Tagen nach Beginn des Kj." belongs to the previous year (§ 11 Abs. 1 Satz 2, Abs. 2 Satz 2 EStG).
+    shortPeriodDays: 10,
+  },
   tradeTax: {
     // § 16 Abs. 4 Satz 2 GewStG as amended by Article 7 of the law of 29 June 2026 (BGBl. 2026 I Nr. 197): 280 %, for
     // the first time for the Erhebungszeitraum 2027 (§ 36 Abs. 5b GewStG). A municipality with a lower multiplier

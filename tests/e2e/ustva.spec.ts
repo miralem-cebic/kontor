@@ -45,7 +45,11 @@ test('a small business sees that no advance return is needed', async ({ page }) 
   await setUpCompany(page, { name: 'Beta Studio', smallBusiness: true });
   await page.getByRole('button', { name: 'Steuern' }).click();
   await expect(page.getByText('Keine Voranmeldung nötig')).toBeVisible();
-  await expect(page.getByRole('table')).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Umsatzsteuer-Voranmeldung' }).getByRole('table')).toHaveCount(0);
+  // the Anlage EÜR shows the lines of a small business (#34)
+  const eur = page.getByRole('region', { name: 'Anlage EÜR: Umsatzsteuer in der Einnahmenüberschussrechnung' });
+  await expect(eur.getByRole('row', { name: /^12 111 / })).toBeVisible();
+  await expect(eur.getByRole('row', { name: /^15 112 / })).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 
@@ -150,5 +154,34 @@ test('reverse charge (#34): a small business gets a return only for that tax, wi
   // a period without such an expense: the small business note
   await section.getByLabel('Monat', { exact: true }).selectOption(String(((now.getMonth() + 1) % 12) + 1));
   await expect(section.getByText('Keine Voranmeldung nötig')).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('the Anlage EÜR (#34): the input tax paid in line 58 with the booking behind it, a copy button, and the label of a filling aid', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto(APP_URL);
+  await setUpCompany(page, { name: 'Alpha Studio', smallBusiness: false });
+
+  // an expense of 119.00 € with 19.00 € VAT, paid today
+  await page.getByRole('button', { name: 'Ausgaben' }).click();
+  await page.getByRole('button', { name: 'Neue Ausgabe' }).click();
+  await page.getByLabel('Lieferant').fill('Telekom');
+  await page.getByLabel('Betrag in € (brutto)').fill('119,00');
+  await page.getByLabel('Umsatzsteuer auf dem Beleg').selectOption({ label: 'Deutsche Umsatzsteuer' });
+  await page.getByRole('button', { name: 'Ausgabe speichern' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'gespeichert' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Steuern' }).click();
+  const section = page.getByRole('region', { name: 'Anlage EÜR: Umsatzsteuer in der Einnahmenüberschussrechnung' });
+  await expect(section.getByText('Ausfüllhilfe und Schätzung, keine Steuerberatung')).toBeVisible();
+  const inputTax = section.getByRole('row', { name: /^58 185 / });
+  await expect(inputTax).toContainText('19,00');
+  // the lines of a business with regular VAT are shown, those of a small business are not
+  await expect(section.getByRole('row', { name: /^15 112 / })).toContainText('0,00');
+  await expect(section.getByRole('row', { name: /^12 111 / })).toHaveCount(0);
+
+  await inputTax.getByText('Buchungen dahinter (1)').click();
+  await expect(inputTax.getByText('Ausgabe Telekom')).toBeVisible();
+  await expect(inputTax.getByRole('button', { name: 'Betrag 185 kopieren (19,00)' })).toBeVisible();
   expect(errors).toEqual([]);
 });

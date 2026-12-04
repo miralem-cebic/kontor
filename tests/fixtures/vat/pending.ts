@@ -53,10 +53,12 @@ export const pendingScenarios: PendingScenario[] = [
   },
   {
     id: '20-eur-totals',
-    title: 'EÜR totals of the scenarios (income by receipt, expenses by payment, reverse-charge VAT)',
-    needs: 'R3 (Anlage EÜR)',
-    reasoning: 'Which Anlage EÜR lines take the reverse-charge VAT of a small business and the income from EU platforms is #30 open question 3: forum answers disagree, the official instructions decide.',
-    sources: ['https://www.gesetze-im-internet.de/estg/__4.html (Abs. 3, not re-read)'],
-    unverified: ['The lines of the form; all of it.'],
+    title: 'EÜR totals of the scenarios: the expenses by the line of their kind',
+    needs: 'R3 (Anlage EÜR, the expense lines; F09 categories)',
+    reasoning:
+      'The VAT lines of the Anlage EÜR (income lines 12 to 18, input tax 58, VAT paid 59) are built with #34 and tested in tests/unit/eur.test.ts and eurApp.test.ts, from the official instructions of the form 2026: ' +
+      'the § 13b tax of a small business is VAT paid to the tax office (line 59), income from EU platforms is line 16, or lines 12 and 13 for a small business. What is missing is the line of each expense, which needs fixed categories.',
+    sources: ['https://www.bundesfinanzministerium.de/Content/DE/Downloads/BMF_Schreiben/Steuerarten/Einkommensteuer/2026-09-01-anlage-EUER-2026.pdf (instructions of lines 23 to 75)'],
+    unverified: ['The mapping of the expense categories to the lines of the form.'],
   },
 ];

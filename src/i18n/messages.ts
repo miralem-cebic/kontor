@@ -1975,6 +1975,45 @@ const MESSAGES_SRC = {
   },
   'loadIssues.files': { de: 'Betroffene Dateien', en: 'Affected files' },
 
+  'integrity.title': { de: '{n} Unstimmigkeit(en) bei ausgestellten Dokumenten oder im Protokoll', en: '{n} problem(s) with issued documents or the log' },
+  'integrity.text': {
+    de: 'Ausgestellte Rechnungen, abgeschlossene Angebote, ihre PDFs und das Protokoll (audit/) ändern sich nach dem Ausstellen nicht mehr; kontor hält dafür Prüfsummen fest. Bei den folgenden Dateien stimmen sie nicht mehr. kontor ändert nichts daran: Listen und Zahlen zeigen, was die Dateien jetzt enthalten.',
+    en: 'Issued invoices, finalized quotes, their PDFs and the log (audit/) do not change after they were issued; kontor keeps checksums of them. For the files below they no longer match. kontor changes nothing: lists and figures show what the files hold now.',
+  },
+  'integrity.causes': {
+    de: 'Häufige Ursachen: Eine Datei wird gerade noch von einem anderen Gerät synchronisiert (dann nach dem Abgleich die Seite neu laden), ein Synchronisierungsprogramm hat eine Konfliktkopie angelegt, oder eine Datei wurde außerhalb von kontor bearbeitet, ersetzt oder gelöscht. Den Stand beim Ausstellen zeigen das PDF, das der Kunde bekommen hat, und die Sicherungen in backups/.',
+    en: 'Common causes: a file is still being synchronised from another device (then reload the page once the sync is done), a sync program made a conflict copy, or a file was edited, replaced or deleted outside of kontor. The PDF the customer received and the backups in backups/ show the state at issue.',
+  },
+  'integrity.recordChanged': { de: '{number}: {file} wurde nach dem Ausstellen geändert.', en: '{number}: {file} was changed after it was issued.' },
+  'integrity.recordDiffersFromLog': { de: '{number}: {file} passt nicht zu seinem Eintrag im Protokoll.', en: '{number}: {file} does not match its entry in the log.' },
+  'integrity.recordMissing': { de: '{number}: {file} fehlt; laut Protokoll wurde das Dokument ausgestellt.', en: '{number}: {file} is missing; the log says the document was issued.' },
+  'integrity.pdfMissing': { de: '{number}: Das PDF {file} fehlt.', en: '{number}: the PDF {file} is missing.' },
+  'integrity.pdfChanged': { de: '{number}: Das PDF {file} wurde nach dem Ausstellen geändert.', en: '{number}: the PDF {file} was changed after it was issued.' },
+  'integrity.fileUnowned': { de: '{file} gehört zu keinem ausgestellten Dokument.', en: '{file} belongs to no issued document.' },
+  'integrity.auditFileUnknown': {
+    de: '{file} ist keine Protokolldatei von kontor, vielleicht eine Konfliktkopie mit Einträgen, die im Protokoll fehlen.',
+    en: '{file} is no log file of kontor; it may be a conflict copy with entries that are missing from the log.',
+  },
+  'integrity.auditLineUnreadable': { de: '{file}, Zeile {line}: Der Eintrag kann nicht gelesen werden.', en: '{file}, line {line}: the entry cannot be read.' },
+  'integrity.auditChainBroken': {
+    de: '{file}, Zeile {line}: Die Kette des Protokolls ist hier unterbrochen; ein Eintrag davor wurde geändert oder entfernt.',
+    en: '{file}, line {line}: the chain of the log breaks here; an entry before it was changed or removed.',
+  },
+  'integrity.documentTitle': { de: 'Nicht mehr wie ausgestellt', en: 'No longer as issued' },
+  'integrity.documentText': {
+    de: 'kontor zeigt, was die Datei jetzt enthält. Den Stand beim Ausstellen zeigen das PDF, das der Kunde bekommen hat, und die Sicherungen in backups/.',
+    en: 'kontor shows what the file holds now. The PDF the customer received and the backups in backups/ show the state at issue.',
+  },
+  'integrity.check': { de: 'Ausgestellte Dokumente prüfen', en: 'Check issued documents' },
+  'integrity.checkHint': {
+    de: 'Prüft, ob ausgestellte Rechnungen, abgeschlossene Angebote, ihre PDFs und das Protokoll (audit/) noch so sind wie beim Ausstellen. Beim Öffnen des Unternehmens geschieht das ohne die PDFs; hier wird jedes PDF gelesen, was bei vielen Dokumenten etwas dauert.',
+    en: 'Checks that issued invoices, finalized quotes, their PDFs and the log (audit/) are still as they were issued. When the company is opened this runs without the PDFs; here every PDF is read, which takes a while with many documents.',
+  },
+  'integrity.checkBusy': { de: 'Prüfe …', en: 'Checking …' },
+  'integrity.checkOk': { de: 'Alles wie ausgestellt: {n} Dokument(e) und das Protokoll geprüft.', en: 'Everything as issued: {n} document(s) and the log checked.' },
+  'integrity.checkFound': { de: '{n} Unstimmigkeit(en) gefunden. Die Übersicht zeigt, welche.', en: '{n} problem(s) found. The overview shows which.' },
+  'integrity.checkFailed': { de: 'Die Prüfung war nicht möglich: {reason}', en: 'The check was not possible: {reason}' },
+
   'crash.toast': { de: 'Ein Fehler ist aufgetreten. Ungespeicherte Änderungen wurden gesichert.', en: 'An error occurred. Unsaved changes were kept.' },
   'crash.title': { de: 'Dieser Bereich konnte nicht angezeigt werden.', en: 'This part could not be shown.' },
   'crash.text': { de: 'Der Rest der App funktioniert weiter. Ungespeicherte Änderungen bleiben erhalten.', en: 'The rest of the app keeps working. Unsaved changes are kept.' },

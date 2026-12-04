@@ -10,6 +10,7 @@ import { showToast, updateCompany, useApp } from '../../store/appStore';
 import { InvoiceFields, LogoField, MasterFields, TaxFields, thisYear, type FieldsProps } from '../company/CompanyFields';
 import { BankAccountsCard } from './BankAccountsCard';
 import { ExitCard } from './ExitCard';
+import { IntegrityCard } from './IntegrityCard';
 import { LogoProblemNote } from '../company/LogoProblemNote';
 
 // Settings: the fields of the setup assistant, one section at a time. A side panel on the right lists the sections
@@ -87,6 +88,7 @@ export function SettingsView() {
             <h2 id="settings-app">{t('settings.app')}</h2>
             <LanguageSelect />
             <FolderInfo />
+            <IntegrityCard />
             <ExitCard />
           </section>
         </div>

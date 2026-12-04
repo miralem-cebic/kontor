@@ -2,6 +2,7 @@ import type { IssueFailure } from '../app/issue';
 import type { PaymentFailure } from '../app/payments';
 import type { SendFailure } from '../app/sending';
 import type { StorageErrorKind } from '../data/repository';
+import type { IntegrityFinding } from '../data/integrity';
 import type { DunningLevel, DunningProblem } from '../domain/dunning';
 import type { DecisionProblem } from '../domain/quoteStatus';
 import type { SessionError } from '../app/session';
@@ -107,6 +108,22 @@ const SESSION_ERROR_KEY: Record<SessionError, MessageKey> = {
 };
 
 export const errorText = (e: SessionError): string => t(SESSION_ERROR_KEY[e]);
+
+const INTEGRITY_KEY: Record<IntegrityFinding['kind'], MessageKey> = {
+  recordChanged: 'integrity.recordChanged',
+  recordDiffersFromLog: 'integrity.recordDiffersFromLog',
+  recordMissing: 'integrity.recordMissing',
+  pdfMissing: 'integrity.pdfMissing',
+  pdfChanged: 'integrity.pdfChanged',
+  fileUnowned: 'integrity.fileUnowned',
+  auditFileUnknown: 'integrity.auditFileUnknown',
+  auditLineUnreadable: 'integrity.auditLineUnreadable',
+  auditChainBroken: 'integrity.auditChainBroken',
+};
+
+/** One finding of the integrity check (ADR 0009) as a sentence, with its file */
+export const integrityText = (f: IntegrityFinding): string =>
+  t(INTEGRITY_KEY[f.kind], { file: f.file, number: 'number' in f ? f.number : '', line: 'line' in f ? f.line : '' });
 
 const LOGO_PROBLEM_KEY: Record<LogoProblem, MessageKey> = {
   empty: 'logo.empty',

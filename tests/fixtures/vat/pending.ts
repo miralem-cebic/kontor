@@ -25,25 +25,6 @@ export const pendingScenarios: PendingScenario[] = [
     unverified: ['Everything. Until answered the case is a manual booking with a warning.'],
   },
   {
-    id: '17-cash-basis-kz41-kz21',
-    title: 'cash basis: Kz 41 and Kz 21 follow the performance, not the payment (§ 18b Satz 2)',
-    needs: 'a decision on R1: ustva() puts every invoice of a cash-basis company into the period of its payments, Kz 41 and 21 included',
-    reasoning:
-      '§ 18b Satz 2 UStG: Kz 41 (Satz 1 Nr. 1) is declared for the period in which the invoice is issued, at the latest for the period in which the month after the supply ends; Kz 21 (Satz 1 Nr. 2) for the period in which the service was performed. Satz 6 says this holds for the annual return too. ' +
-      'Nothing in the text ties these two fields to the payment. The current code does, for a cash-basis company. The ZM (src/domain/zm.ts) follows the law text, and its consistency check shows the difference.',
-    sources: ['https://www.gesetze-im-internet.de/ustg_1980/__18b.html (Satz 2)', 'https://www.gesetze-im-internet.de/ustg_1980/__18a.html (Abs. 8)'],
-    unverified: ['Whether the Finanzverwaltung reads § 18b differently for § 20 users (the UStAE was not reachable). Raise it on #34 before changing ustva().'],
-  },
-  {
-    id: '18-kz41-invoice-date-rule',
-    title: 'Kz 41 is declared for the period of the invoice, at the latest for the period after the supply (§ 18b Satz 2)',
-    needs: 'a decision on R1 (ustva() uses the end of the service for Kz 41)',
-    reasoning:
-      'Example, quarterly: delivery on 28 September. Invoice written on 5 September (before the delivery): Q3 by the invoice. Invoice written on 3 October: Q4 by the invoice. Invoice not written until 20 January: the cap applies, the month after the delivery ends on 31 October, so Q4. The current code puts all three in Q3, the quarter of the delivery.',
-    sources: ['https://www.gesetze-im-internet.de/ustg_1980/__18b.html (Satz 2)'],
-    unverified: ['The reading of "spätestens ... in dem der auf die Ausführung ... folgende Monat endet" as a cap on the invoice date (also used by src/domain/zm.ts for supplies).'],
-  },
-  {
     id: '19-limit-crossed-in-october',
     title: 'small business: 24,900 € in the previous year, the 100,000 € passed in October: from which supply the VAT applies',
     needs: '#36',

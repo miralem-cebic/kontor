@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react';
+import { eurPdfSource, saveFillingAidPdf } from '../../app/fillingAidPdf';
 import { buildEur, eurBookingLabel, eurCopyValue, eurLineText, eurShownLines, exportEurCsv } from '../../app/eur';
 import { SelectField } from '../../components/Field';
 import { isoDateOf } from '../../domain/dates';
 import type { EurLine } from '../../domain/eur';
 import { formatCents } from '../../domain/money';
 import { currentLang, t, type MessageKey } from '../../i18n';
-import { useApp } from '../../store/appStore';
+import { showToast, useApp } from '../../store/appStore';
 import { copyText } from './copy';
 
 // The lines of the Anlage EÜR for the VAT cases (#34): the income by the line of its VAT, the input tax paid and the VAT paid to
@@ -86,6 +87,9 @@ export function EurSection() {
       <div className="card-actions">
         <button type="button" className="btn" onClick={() => exportEurCsv(result, small)}>
           {t('eur.exportCsv')}
+        </button>
+        <button type="button" className="btn" onClick={() => void saveFillingAidPdf(eurPdfSource(result, company, today)).catch(() => showToast(t('error.other')))}>
+          {t('fillingAid.exportPdf')}
         </button>
       </div>
 

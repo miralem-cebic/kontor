@@ -37,7 +37,37 @@ const eu = { method: 'cash', permanentExtension: false, expenses: [], invoices: 
 // UNVERIFIED: Kz 60 and Kz 45 on the cash basis still follow the payment; § 13b Abs. 2 UStG says when the tax arises for the
 // recipient, not when the supplier declares the base, and the instructions of the form could not be read.
 
+// Scenario 18 of #37 (was pending until #35 checked it against the code of #75): a supply delivered on 28 September, with the
+// invoice before the delivery, after it, or months later. Kz 41 is declared for the period of the invoice, at the latest for the
+// one in which the month after the supply ends (§ 18b Satz 2 UStG), on either basis.
+const delivered = (id: string, invoiceDate: string) => invoiceOf({ id, date: invoiceDate, serviceEnd: '2026-09-28', treatment: 'intraCommunitySupply', country: 'FR' }, [{ net: 100_000 }]);
+const supplyOnly = (invoice: ReturnType<typeof delivered>, period: typeof Q3 | typeof Q4) => ({ method: 'accrual', permanentExtension: false, expenses: [], payments: [], invoices: [invoice], period }) as const;
+
 export const scenarios: VatScenario[] = [
+  {
+    id: '18-kz41-invoice-before-the-delivery',
+    title: 'Kz 41: delivered 28 September, invoiced 5 September: Q3, the period of the invoice',
+    reasoning: '§ 18b Satz 2: the period "in dem die Rechnung ... ausgestellt wird", here September.',
+    sources: ['https://www.gesetze-im-internet.de/ustg_1980/__18b.html (Satz 2)'],
+    input: supplyOnly(delivered('s1', '2026-09-05'), Q3),
+    expected: { intraCommunitySupply: { base: 100_000, shown: true } },
+  },
+  {
+    id: '18b-kz41-invoice-after-the-delivery',
+    title: 'Kz 41: delivered 28 September, invoiced 3 October: Q4, the period of the invoice, not the one of the delivery',
+    reasoning: 'See 18; the invoice of 3 October comes before the end of the month after the delivery (31 October).',
+    sources: ['https://www.gesetze-im-internet.de/ustg_1980/__18b.html (Satz 2)'],
+    input: supplyOnly(delivered('s2', '2026-10-03'), Q3),
+    expected: { intraCommunitySupply: { base: 0 } },
+  },
+  {
+    id: '18c-kz41-invoice-late',
+    title: 'Kz 41: delivered 28 September, not invoiced until 20 January: Q4, because the month after the delivery ends on 31 October',
+    reasoning: '"spätestens jedoch für den Voranmeldungszeitraum, in dem der auf die Ausführung der innergemeinschaftlichen Lieferung folgende Monat endet" (§ 18b Satz 2).',
+    sources: ['https://www.gesetze-im-internet.de/ustg_1980/__18b.html (Satz 2)'],
+    input: supplyOnly(delivered('s3', '2027-01-20'), Q4),
+    expected: { intraCommunitySupply: { base: 100_000, shown: true } },
+  },
   {
     id: '04-cash-eu-q3',
     title: 'cash basis, Q3: the EU service by the day it was performed, the supply not yet (invoiced in October)',

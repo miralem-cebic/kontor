@@ -3,14 +3,14 @@
 // Invoices count with the VAT status and the customer they were issued with (their snapshot), so that a later change of
 // the company or of the customer does not change the report of an earlier period.
 
-import { encodeCsv, num } from '../data/export/csv';
+import { encodeCsv, num, type Cell } from '../data/export/csv';
 import type { DocumentId } from '../data/ids';
 import type { CompanyFile, ContactFile, DocumentFile, ExpenseFile, PaymentFile, PayoutFile } from '../data/types';
 import { isInvoice } from '../data/types';
 import { invoiceTotals } from '../domain/invoice';
 import { cents, toDecimalString } from '../domain/money';
 import { periodEnd, periodOfDate, periodStart, type UstvaPeriod } from '../domain/ustva';
-import { zm, zmUstvaCheck, zmWholeEuros, type ZmConsistency, type ZmInvoice, type ZmKind, type ZmLine, type ZmNoticeCode, type ZmProblemCode, type ZmResult } from '../domain/zm';
+import { zm, zmImportFile, zmUstvaCheck, zmWholeEuros, type ZmConsistency, type ZmImportProblem, type ZmInvoice, type ZmKind, type ZmLine, type ZmNoticeCode, type ZmProblemCode, type ZmResult } from '../domain/zm';
 import { t, type MessageKey } from '../i18n';
 import { saveFile } from '../lib/browser';
 import { payoutNet } from '../domain/payout';
@@ -122,8 +122,25 @@ export const ZM_NOTICE_TEXT: Record<ZmNoticeCode, MessageKey> = {
 export function zmTable(result: ZmResult): Table {
   return {
     header: [t('zm.csv.country'), t('zm.csv.vatId'), t('zm.csv.kind'), t('zm.csv.baseForm'), t('zm.csv.baseExact')],
-    rows: result.lines.map((l) => [l.country, l.vatId, zmKindText(l.kind), num(String(zmWholeEuros(l.base))), num(toDecimalString(l.base).replace('.', ','))]),
+    rows: [
+      ...result.lines.map((l): Cell[] => [l.country, l.vatId, zmKindText(l.kind), num(String(zmWholeEuros(l.base))), num(toDecimalString(l.base).replace('.', ','))]),
+      // the last line says what the file is (#35)
+      ['', '', t('fillingAid.label'), '', ''],
+    ],
   };
+}
+
+const IMPORT_PROBLEM: Record<ZmImportProblem, MessageKey> = { vatId: 'zm.import.vatId', empty: 'zm.import.empty', tooManyLines: 'zm.import.tooManyLines' };
+
+/**
+ * Saves the import file of the online form (#35) through the browser's download: UTF-8 with a byte order mark, as the help of the
+ * portal asks. Returns the text of the problem when kontor writes none, else null.
+ */
+export function exportZmImport(result: ZmResult): string | null {
+  const file = zmImportFile(result);
+  if (!file.ok) return t(IMPORT_PROBLEM[file.error]);
+  saveFile(new TextEncoder().encode(`\uFEFF${file.value}`), `kontor-zm-import-${ustvaPeriodSlug(result.period)}.csv`, 'text/csv');
+  return null;
 }
 
 /** Saves the lines as a CSV file through the browser's download */

@@ -100,7 +100,10 @@ describe('copy values and CSV', () => {
     if (!view) throw new Error('no view');
     const table = zmTable(view.zm);
     expect(table.header).toEqual(['Land', 'USt-IdNr.', 'Art', 'Betrag (volle Euro)', 'Betrag (genau)']);
-    expect(table.rows).toEqual([['IE', 'IE6388047V', 'Sonstige Leistung', { number: '1363' }, { number: '1362,50' }]]);
+    expect(table.rows).toEqual([
+      ['IE', 'IE6388047V', 'Sonstige Leistung', { number: '1363' }, { number: '1362,50' }],
+      ['', '', 'Ausfüllhilfe und Schätzung aus deinen Daten in kontor, keine Steuerberatung.', '', ''],
+    ]);
   });
 });
 

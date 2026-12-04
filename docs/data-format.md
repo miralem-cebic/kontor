@@ -25,7 +25,7 @@ Eine Firma hat einen Ordner. Er enthält diese Dateien und Unterordner:
 | `belege/<jahr>/<id>-<name>` | Die Belege zu den Ausgaben, als Datei kopiert |
 | `numbering/<bereich>.json` | Der Zähler der Nummernkreise (Rechnungen, Angebote) |
 | `audit/<JJJJ-MM>.jsonl` | Das Protokoll: eine JSON-Zeile je Vorgang, nur angehängt |
-| `backups/<JJJJ-MM-TT>.json` | Die tägliche Sicherung der Daten |
+| `backups/<JJJJ-MM-TT>.jsonl.gz` | Die tägliche Sicherung aller Datensätze, siehe unten (ältere Versionen von kontor schrieben `backups/<JJJJ-MM-TT>.json`) |
 | `.kontor/emergency-copy.key` | Ein zufälliger Schlüssel (32 Byte als 64 Hexziffern), mit dem kontor die Notfallkopie ungespeicherter Änderungen im Browser signiert. Versteckt, nicht im ZIP-Export; fehlt er, legt kontor einen neuen an |
 
 Der Ordner `listen/` ist im ZIP-Export dabei; er liegt nicht im Firmenordner. Er enthält jede Liste als CSV-Datei, siehe unten.
@@ -51,6 +51,12 @@ Die wichtigsten Felder:
 - **Protokoll** (`audit/`): eine Zeile je Vorgang mit `at` (Zeitpunkt), `action` (zum Beispiel `issue`, `cancel`, `recordPayment`, `dunning`, `send`, `attachReceipt`, `bookPayout`), dem Dokument oder der Ausgabe und dem Gerät, auf dem der Vorgang geschah.
 - **Nummern** (`numbering/`): der höchste Zähler je Schlüssel, und die letzten Reservierungen.
 
+## Die tägliche Sicherung
+
+Einmal am Tag schreibt kontor alle Datensätze nach `backups/<JJJJ-MM-TT>.jsonl.gz`, sobald die Seite nach dem Öffnen nichts mehr zu tun hat. Die Datei ist mit gzip gepackt; jedes Archivprogramm entpackt sie. Darin steht je Zeile ein JSON-Objekt: zuerst `{ "kind": "backup", "schemaVersion", "createdAt" }`, dann `{ "kind": "company", "record": … }` und je Datensatz eine Zeile `{ "kind": …, "record": … }` mit `contact`, `item`, `document`, `payment`, `dunning`, `quoteStatus`, `expense` oder `payout`. `record` ist der Datensatz wie in seiner Datei, ausgestellte Dokumente vollständig mit ihrer Kopie der Stammdaten.
+
+kontor behält die neuesten 14 Sicherungen, solange sie zusammen höchstens 500 MB groß sind; die neueste bleibt immer. Ältere Sicherungen im Format `backups/<JJJJ-MM-TT>.json` (eine eingerückte JSON-Datei mit allen Datensätzen) zählen mit und werden ebenso entfernt. Kann die Sicherung nicht geschrieben werden, sagt die Seitenleiste das und bietet einen neuen Versuch an.
+
 ## Zahlen, Daten, Kennungen
 
 - **Geldbeträge** sind ganze Zahlen in Cent. `1250` bedeutet 12,50 €.
@@ -72,7 +78,7 @@ Im ZIP-Export liegt jede Liste im Ordner `listen/` als CSV-Datei: Kontakte, Arti
 
 ## Das Archiv
 
-Der ZIP-Export enthält den Firmenordner so, wie er ist, auf oberster Ebene, dazu `listen/` mit den CSV-Dateien und eine Datei `LIESMICH.txt` mit einer kurzen Beschreibung. Jede Datei des Ordners steht unverändert im Archiv, außer einer Datei, deren Name Zeichen enthält, die manche Programme beim Entpacken als Pfad lesen (`\`, `:`, `..`, Steuerzeichen, Leerzeichen am Anfang oder Ende): Sie fehlt im Archiv, und `LIESMICH.txt` nennt sie. Ein Ordner mit mehr als 65.000 Dateien oder 2 GB wird nicht exportiert; er lässt sich direkt kopieren.
+Der ZIP-Export enthält den Firmenordner so, wie er ist, auf oberster Ebene, dazu `listen/` mit den CSV-Dateien und eine Datei `LIESMICH.txt` mit einer kurzen Beschreibung. Jede Datei des Ordners steht unverändert im Archiv, außer einer Datei, deren Name Zeichen enthält, die manche Programme beim Entpacken als Pfad lesen (`\`, `:`, `..`, Steuerzeichen, Leerzeichen am Anfang oder Ende): Sie fehlt im Archiv, und `LIESMICH.txt` nennt sie. kontor fragt, wo die ZIP-Datei gespeichert werden soll, und schreibt sie direkt dorthin, auch für große Ordner: Mit mehr als 65.534 Dateien oder über 4 GB ist sie eine ZIP64-Datei (geprüft mit dem Archivprogramm von macOS, `unzip` und Python). PDFs und Bilder stehen ungepackt im Archiv, weil sie schon gepackt sind, ebenso sehr kleine Dateien. Kann der Browser die Datei nicht direkt schreiben, kommt das Archiv als Download; dann wird ein Ordner über 2 GB nicht exportiert, er lässt sich direkt kopieren.
 
 ## Was dieses Dokument nicht ist
 

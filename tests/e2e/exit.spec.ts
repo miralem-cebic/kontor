@@ -49,3 +49,36 @@ test('a file whose name some programs read as a path is left out of the archive 
   expect(new TextDecoder().decode(read.value.get('LIESMICH.txt')!)).toContain('- belege/Rechnung\\..\\..\\Startup\\x.bat');
   expect(errors).toEqual([]);
 });
+
+test('the archive goes straight into the file chosen in the dialog, a chunk at a time, without a download (#92)', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto(APP_URL);
+  await setUpCompany(page, { name: 'Alpha Studio' });
+  await openSettings(page, 'App');
+  // the dialog of the browser, as Chrome and Edge offer it: the file it returns keeps what is written into it
+  await page.evaluate(() => {
+    const saved = { chunks: [] as number[][], closed: false, name: '' };
+    Object.assign(window, { __saved: saved });
+    window.showSaveFilePicker = async (options) => {
+      saved.name = options?.suggestedName ?? '';
+      const writable = {
+        write: async (chunk: Uint8Array) => void saved.chunks.push([...chunk]),
+        close: async () => void (saved.closed = true),
+        abort: async () => undefined,
+      };
+      return { createWritable: async () => writable } as unknown as FileSystemFileHandle;
+    };
+  });
+  let downloads = 0;
+  page.on('download', () => downloads++);
+  await page.getByRole('button', { name: 'Ordner als ZIP exportieren' }).click();
+  const saved = () => page.evaluate(() => (window as unknown as { __saved: { chunks: number[][]; closed: boolean; name: string } }).__saved);
+  await expect.poll(async () => (await saved()).closed).toBe(true);
+  const { chunks, name } = await saved();
+  expect(name).toMatch(/^kontor-\d{4}-\d{2}-\d{2}\.zip$/);
+  const read = await readZip(Uint8Array.from(chunks.flat()));
+  expect(read.ok && [...read.value.keys()]).toEqual(expect.arrayContaining(['company.json', 'listen/contacts.csv', 'LIESMICH.txt']));
+  await expect(page.getByRole('button', { name: 'Ordner als ZIP exportieren' })).toBeEnabled();
+  expect(downloads).toBe(0);
+  expect(errors).toEqual([]);
+});

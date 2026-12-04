@@ -370,6 +370,7 @@ const MESSAGES_SRC = {
   'save.saved': { de: 'Gespeichert', en: 'Saved' },
   'save.failed': { de: 'Nicht gespeichert: {reason}', en: 'Not saved: {reason}' },
   'save.retry': { de: 'Erneut versuchen', en: 'Try again' },
+  'backup.failed': { de: 'Die tägliche Sicherung fehlt: {reason}', en: 'No daily backup today: {reason}' },
   'save.copyFailed': {
     de: 'Die ungespeicherten Änderungen konnten auch im Browser nicht gesichert werden (Speicher voll oder gesperrt). Bitte das Fenster nicht schließen, bevor sie gespeichert sind.',
     en: 'The unsaved changes could not be kept in the browser either (its storage is full or blocked). Please do not close this window before they are saved.',
@@ -1174,9 +1175,11 @@ const MESSAGES_SRC = {
   },
   'exit.exportAnyway': { de: 'Ordner trotzdem exportieren, ohne diese Änderungen', en: 'Export the folder anyway, without these changes' },
   'exit.tooLarge': {
-    de: 'Der Ordner ist für den Export zu groß (mehr als {files} Dateien oder {gb} GB). Kopiere stattdessen den Ordner selbst: Er ist vollständig und lässt sich ohne kontor lesen.',
-    en: 'The folder is too large for the export (more than {files} files or {gb} GB). Copy the folder itself instead: it is complete and can be read without kontor.',
+    de: 'Der Ordner ist zu groß, um ihn als Download zu packen (mehr als {gb} GB), und dieser Browser kann die ZIP-Datei nicht direkt speichern. Kopiere stattdessen den Ordner selbst: Er ist vollständig und lässt sich ohne kontor lesen.',
+    en: 'The folder is too large to pack as a download (more than {gb} GB), and this browser cannot save the ZIP file directly. Copy the folder itself instead: it is complete and can be read without kontor.',
   },
+  'exit.running': { de: 'Export läuft …', en: 'Exporting …' },
+  'exit.fileType': { de: 'ZIP-Archiv', en: 'ZIP archive' },
   'exit.skipped': {
     de: '{n} Datei(en) mit einem Namen, den manche Programme als Pfad lesen, sind nicht im Export. LIESMICH.txt im Export nennt sie; im Ordner bleiben sie unverändert.',
     en: '{n} file(s) with a name that some programs read as a path are not in the export. LIESMICH.txt in the export names them; they stay unchanged in the folder.',
@@ -1950,6 +1953,7 @@ const MESSAGES_SRC = {
     en: 'What was not saved yet in this window was kept first. To go on working here, open the company here again.',
   },
   'start.openHere': { de: 'Hier öffnen', en: 'Open here' },
+  'start.filesRead': { de: '{read} von {total} Dateien gelesen', en: '{read} of {total} files read' },
 
   'toast.copyRejected': {
     de: 'Eine Notfallkopie im Browser stammte nicht von diesem Ordner oder aus einer älteren kontor-Version. Sie wurde nicht übernommen und gelöscht.',

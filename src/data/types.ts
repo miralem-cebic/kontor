@@ -549,8 +549,19 @@ export interface BackupSnapshot {
   payouts: readonly PayoutFile[];
 }
 
-/** backups/<YYYY-MM-DD>.json: the state of the company folder on that day */
-export interface BackupFile extends BackupSnapshot {
-  schemaVersion: number;
-  createdAt: string;
-}
+/**
+ * One line of backups/<YYYY-MM-DD>.jsonl.gz, the state of the company folder on that day (#93): the header first, then
+ * one line per record, the kind named as `migrate` names it. Backups of earlier versions are one pretty-printed JSON
+ * file, backups/<YYYY-MM-DD>.json, with the snapshot and `schemaVersion` and `createdAt` at the top level.
+ */
+export type BackupLine =
+  | { kind: 'backup'; schemaVersion: number; createdAt: string }
+  | { kind: 'company'; record: CompanyFile }
+  | { kind: 'contact'; record: ContactFile }
+  | { kind: 'item'; record: ItemFile }
+  | { kind: 'document'; record: DocumentFile }
+  | { kind: 'payment'; record: PaymentFile }
+  | { kind: 'dunning'; record: DunningFile }
+  | { kind: 'quoteStatus'; record: QuoteStatusFile }
+  | { kind: 'expense'; record: ExpenseFile }
+  | { kind: 'payout'; record: PayoutFile };

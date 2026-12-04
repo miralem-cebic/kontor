@@ -197,6 +197,7 @@ export async function issue(id: DocumentId, ctx: IssueContext): Promise<IssueRes
   const { company } = ctx;
   const customer = ctx.contacts.get(inv.customerId);
   const account = company.bank.accounts.find((a) => a.id === inv.accountId);
+  const organiser = inv.organiserId ? ctx.contacts.get(inv.organiserId) : undefined;
   const smallBusiness = company.tax.vat.kind === 'smallBusiness';
   const problems = issueProblems({
     lineCount: inv.lines.length,
@@ -205,10 +206,12 @@ export async function issue(id: DocumentId, ctx: IssueContext): Promise<IssueRes
     customer: customer ?? null,
     ownVatId: company.tax.vatId,
     accountActive: !!account && !account.deletedAt,
+    organiserActive: !inv.organiserId || (!!organiser && !organiser.deletedAt),
     smallBusinessRefusal: smallBusinessRefusalOf(inv, smallBusiness, smallBusiness ? companyTurnoverEntries(company, ctx.documents, ctx.payments) : []),
   });
   if (problems.length > 0 || !customer || !account) return fail('notReady');
-  return finalize(inv, { company: companyProfile(company), customer: contactProfile(customer), account: accountDetails(account) }, ctx);
+  const snapshot = { company: companyProfile(company), customer: contactProfile(customer), account: accountDetails(account), organiser: organiser ? contactProfile(organiser) : null };
+  return finalize(inv, snapshot, ctx);
 }
 
 /**
@@ -241,7 +244,7 @@ export async function issueQuote(id: DocumentId, ctx: IssueContext): Promise<Iss
   const newerVersion = replacedAlready([...ctx.documents.values()].filter(isQuote), quote);
   const problems = quoteProblems({ hasCustomer: !!customer, lineCount: quote.lines.length, validUntil: quote.validUntil, newerVersion }, isoDateOf(ctx.now));
   if (problems.length > 0 || !customer || !account) return fail('notReady');
-  return finalize(quote, { company: companyProfile(company), customer: contactProfile(customer), account: accountDetails(account) }, ctx);
+  return finalize(quote, { company: companyProfile(company), customer: contactProfile(customer), account: accountDetails(account), organiser: null }, ctx);
 }
 
 /** What the audit log says about the document: issued, a cancellation, or a finalized quote */
@@ -269,7 +272,11 @@ async function finalize<D extends DocumentFile>(doc: D, snapshot: IssueSnapshot,
   // record and the PDF would disagree, so nothing is issued and the file stays as it is.
   // the PDF is in the language of the customer, and stays so
   const file = `${number}.pdf`;
-  const pdf = await makeDocumentPdf({ company: snapshot.company, document: doc, customer: snapshot.customer, account: snapshot.account, lang: snapshot.customer.language, number }, ctx.logo, new Date(reserved.reservation.at));
+  const pdf = await makeDocumentPdf(
+    { company: snapshot.company, document: doc, customer: snapshot.customer, account: snapshot.account, organiser: snapshot.organiser, lang: snapshot.customer.language, number },
+    ctx.logo,
+    new Date(reserved.reservation.at),
+  );
   const bytes = pdf.bytes;
   if (reserved.files.includes(file)) {
     const existing = await ctx.repo.readIssuedFile(range, file);

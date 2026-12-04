@@ -38,7 +38,7 @@ const invoice = (over: Partial<UstvaInvoice> = {}): UstvaInvoice => ({
 });
 
 let expenseSeq = 0;
-const expense = (over: Partial<UstvaExpense> = {}): UstvaExpense => ({ id: `e${++expenseSeq}`, date: '2026-10-20', taxTreatment: 'domestic', gross: cents(11_900), vat: cents(1_900), smallBusiness: false, ...over });
+const expense = (over: Partial<UstvaExpense> = {}): UstvaExpense => ({ id: `e${++expenseSeq}`, date: '2026-10-20', taxTreatment: 'domestic', gross: cents(11_900), vat: cents(1_900), vatRate: basisPoints(1_900), smallBusiness: false, ...over });
 
 const run = (over: Partial<UstvaInput> = {}): UstvaResult =>
   ustva({ period: OCT_2026, method: 'accrual', permanentExtension: false, invoices: [], payments: [], expenses: [], ...over });

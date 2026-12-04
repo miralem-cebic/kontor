@@ -8,7 +8,7 @@ import type { DocumentId } from '../data/ids';
 import type { CompanyFile, ContactFile, DocumentFile, ExpenseFile, PaymentFile, PayoutFile } from '../data/types';
 import type { VatScheme } from '../domain/company';
 import { isInvoice } from '../data/types';
-import { expenseVat } from '../domain/expense';
+import { expenseTaxDate, expenseVat } from '../domain/expense';
 import { invoiceTotals } from '../domain/invoice';
 import { payoutNet, payoutVat } from '../domain/payout';
 import { cents, sum, toDecimalString, type Cents } from '../domain/money';
@@ -86,9 +86,16 @@ export function payoutReturnRows(payouts: ReadonlyMap<string, PayoutFile>, conta
   return { invoices, payments, notices };
 }
 
-/** Does the company have an expense in the period for which it owes the tax under § 13b UStG? (a small business then files a return, § 18 Abs. 4a UStG) */
+/**
+ * Does the company have an expense for which it owes the tax under § 13b UStG in the period, by the day the tax arises (#32)?
+ * A small business then files a return (§ 18 Abs. 4a UStG).
+ */
 export const owesReverseChargeTax = (expenses: ReadonlyMap<string, ExpenseFile>, period?: UstvaPeriod): boolean =>
-  [...expenses.values()].some((e) => e.deletedAt === null && (e.taxTreatment === 'euReverseCharge' || e.taxTreatment === 'thirdCountry') && (!period || (periodStart(period) <= e.date && e.date <= periodEnd(period))));
+  [...expenses.values()].some((e) => {
+    if (e.deletedAt !== null || (e.taxTreatment !== 'euReverseCharge' && e.taxTreatment !== 'thirdCountry')) return false;
+    const day = expenseTaxDate(e);
+    return !period || (periodStart(period) <= day && day <= periodEnd(period));
+  });
 
 /**
  * The advance return of a period for the open company, from its records. Null without a company. A business with regular VAT
@@ -141,7 +148,11 @@ export function buildUstva(
     .map((p) => ({ id: p.id, invoiceId: p.invoiceId, date: p.date, amount: p.amount }));
   const expenseRows: UstvaExpense[] = [...expenses.values()]
     .filter((e) => e.deletedAt === null)
-    .map((e) => ({ id: e.id, date: e.date, taxTreatment: e.taxTreatment, gross: e.gross, vat: expenseVat(e), smallBusiness: mode === 'smallBusiness' || smallOn(e.date) }));
+    .map((e) => {
+      // the period of the tax, and the VAT status of the day it arises (#32)
+      const date = expenseTaxDate(e);
+      return { id: e.id, date, taxTreatment: e.taxTreatment, gross: e.gross, vat: expenseVat(e), vatRate: e.vatRate, smallBusiness: mode === 'smallBusiness' || smallOn(date) };
+    });
   const payouts = payoutReturnRows(records.payouts ?? new Map(), records.contacts ?? new Map(), smallOn, period);
 
   return ustva({

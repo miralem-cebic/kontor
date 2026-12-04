@@ -103,10 +103,13 @@ export const sampleItem = (over: Partial<ItemProfile> = {}): ItemProfile => ({
 export const sampleExpense = (over: Partial<ExpenseProfile> = {}): ExpenseProfile => ({
   date: '2026-10-28',
   supplier: 'Telekom',
+  supplierId: null,
   reference: '',
   gross: cents(4_999),
   taxTreatment: 'domestic',
   vatRate: basisPoints(1900),
+  serviceDate: null,
+  invoiceDate: null,
   category: 'Telefon',
   accountId: null,
   note: '',
@@ -154,6 +157,10 @@ export const sampleQuote = (over: Partial<QuoteContent> = {}): QuoteContent => (
 export const sampleInvoice = (over: Partial<InvoiceContent> = {}): InvoiceContent => ({
   date: '2026-10-31',
   service: { kind: 'period', start: '2026-10-01', end: '2026-10-31' },
+  serviceTime: null,
+  serviceLocation: '',
+  ticketNumber: '',
+  participant: '',
   paymentTermDays: 14,
   taxTreatment: 'standard',
   orderReference: 'PO-4711',
@@ -172,7 +179,7 @@ export const sampleIssued = (number = 'RE-2026-0001', over: Partial<IssuedInfo> 
   counter: 1,
   counterKey: '2026',
   issuedAt: '2026-10-31T10:00:00.000Z',
-  snapshot: { company: sampleProfile(), customer: sampleContact(), account: sampleAccount() },
+  snapshot: { company: sampleProfile(), customer: sampleContact(), account: sampleAccount(), organiser: null },
   pdf: { file: `${number}.pdf`, sha256: 'a'.repeat(64) },
   ...over,
 });

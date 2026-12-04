@@ -44,7 +44,7 @@ import {
 } from './types';
 
 /** Version of every file in the company folder. Increase it for every change of a file format (see migrations.ts). */
-export const SCHEMA_VERSION = 17;
+export const SCHEMA_VERSION = 19;
 
 export const nowIso = (): string => stampNow();
 
@@ -84,12 +84,12 @@ export function makeQuote(customerId: ContactId, content: QuoteContent, revises:
   return { schemaVersion: SCHEMA_VERSION, id: newDocumentId(), kind: 'quote', customerId, ...content, issued: null, revises, createdAt: at, deletedAt: null, fieldUpdatedAt };
 }
 
-/** A new invoice draft, made from a quote or not. Every field counts as changed at creation time. */
-export function makeInvoice(customerId: ContactId, accountId: AccountId, content: InvoiceContent, quoteId: DocumentId | null): InvoiceFile {
+/** A new invoice draft, made from a quote or not, with an organiser (F33) or none. Every field counts as changed at creation time. */
+export function makeInvoice(customerId: ContactId, accountId: AccountId, content: InvoiceContent, quoteId: DocumentId | null, organiserId: ContactId | null = null): InvoiceFile {
   const at = nowIso();
   const fieldUpdatedAt: Partial<Record<InvoiceMergeableField, string>> = {};
   for (const f of INVOICE_MERGEABLE_FIELDS) fieldUpdatedAt[f] = at;
-  return { schemaVersion: SCHEMA_VERSION, id: newDocumentId(), kind: 'invoice', customerId, accountId, quoteId, ...content, issued: null, cancels: null, createdAt: at, deletedAt: null, fieldUpdatedAt };
+  return { schemaVersion: SCHEMA_VERSION, id: newDocumentId(), kind: 'invoice', customerId, accountId, organiserId, quoteId, ...content, issued: null, cancels: null, createdAt: at, deletedAt: null, fieldUpdatedAt };
 }
 
 /**
@@ -106,6 +106,7 @@ export function makeCancellation(original: InvoiceFile & { issued: IssuedInfo },
     kind: 'invoice',
     customerId: original.customerId,
     accountId: original.accountId,
+    organiserId: original.organiserId,
     quoteId: null,
     ...cancellationContent(original, today),
     issued: null,
@@ -144,10 +145,10 @@ export function makeQuoteStatus(quoteId: DocumentId, content: { decision: QuoteD
 }
 
 /**
- * A new expense. Every field counts as changed at creation time. `accountId` is an active account of the company, checked
- * by the form (readExpense); the expense keeps it when the account is removed later.
+ * A new expense. Every field counts as changed at creation time. `accountId` and `supplierId` are an active account and a
+ * contact of the company, checked by the form (readExpense); the expense keeps them when they are removed later.
  */
-export function makeExpense(profile: Omit<ExpenseProfile, 'accountId'> & { accountId: AccountId | null }): ExpenseFile {
+export function makeExpense(profile: Omit<ExpenseProfile, 'accountId' | 'supplierId'> & { accountId: AccountId | null; supplierId: ContactId | null }): ExpenseFile {
   const at = nowIso();
   const fieldUpdatedAt: Partial<Record<ExpenseMergeableField, string>> = {};
   for (const f of EXPENSE_MERGEABLE_FIELDS) fieldUpdatedAt[f] = at;

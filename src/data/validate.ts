@@ -24,10 +24,10 @@ import {
 import { ACCOUNT_LIMITS, MAX_ACCOUNTS, type AccountDetails } from '../domain/bankAccount';
 import { TEXT_LIMITS, type Address, type ContactDetails } from '../domain/check';
 import { CONTACT_LIMITS, DOCUMENT_LANGUAGES, type ContactKind, type ContactRoles, type DocumentLanguage } from '../domain/contact';
-import { isIsoDate } from '../domain/dates';
+import { isIsoDate, isTimeOfDay } from '../domain/dates';
 import { DOCUMENT_LIMITS, documentTotals, lineNetInRange, type DocumentLine } from '../domain/document';
 import { NO_DISCOUNT, type Discount } from '../domain/discount';
-import { INVOICE_LIMITS, TAX_TREATMENTS, type IssuedInfo, type IssueSnapshot, type ServicePeriod, type TaxTreatment } from '../domain/invoice';
+import { INVOICE_LIMITS, TAX_TREATMENTS, type IssuedInfo, type IssueSnapshot, type ServicePeriod, type ServiceTime, type TaxTreatment } from '../domain/invoice';
 import { EXPENSE_LIMITS, EXPENSE_TAX_TREATMENTS } from '../domain/expense';
 import { isHttpsUrl } from '../domain/links';
 import { PAYOUT_LIMITS, PAYOUT_TAX_TREATMENTS } from '../domain/payout';
@@ -414,13 +414,22 @@ const service = variant<ServicePeriod>({
   period: objectOf({ kind: exactly('period'), start: isoDate, end: isoDate }),
 });
 
+/** The time of an event's service (F32): a start, and an end or nothing */
+const timeOfDay: Check<string> = (v, path) => (typeof v === 'string' && isTimeOfDay(v) ? v : fail(path, `expected a time (HH:MM), got ${describe(v)}`));
+const serviceTime = objectOf<ServiceTime>({ start: timeOfDay, end: (v, path) => (v === '' ? '' : timeOfDay(v, path)) });
+
 /** A document number becomes a file name (documents/issued/<number>.pdf, documents/quotes/<number>.pdf): only the characters a pattern can produce */
 const documentNumber: Check<string> = (v, path) => (typeof v === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(v) ? v : fail(path, `expected a document number, got ${describe(v)}`));
 const counterKey: Check<string> = (v, path) => (typeof v === 'string' && /^(\d{4}|all)$/.test(v) ? v : fail(path, `expected a year or "all", got ${describe(v)}`));
 const counter = int(1, 999_999_999);
 const sha256: Check<string> = (v, path) => (typeof v === 'string' && SHA256.test(v) ? v : fail(path, `expected a SHA-256 hex digest, got ${describe(v)}`));
 
-const snapshot = objectOf<IssueSnapshot>({ company: objectOf(companyProfileShape), customer: objectOf(contactProfileShape), account: accountDetails });
+const snapshot = objectOf<IssueSnapshot>({
+  company: objectOf(companyProfileShape),
+  customer: objectOf(contactProfileShape),
+  account: accountDetails,
+  organiser: nullable(objectOf(contactProfileShape)),
+});
 
 /** The PDF of an issued invoice or a finalized quote is named after its number, so a file name from another device cannot point elsewhere */
 const issued: Check<IssuedInfo> = (v, path) => {
@@ -470,9 +479,14 @@ const invoiceFields = objectOf<InvoiceFile>({
   kind: exactly('invoice'),
   customerId: contactId,
   accountId,
+  organiserId: nullable(contactId),
   quoteId: nullable(documentId),
   date: isoDate,
   service,
+  serviceTime: nullable(serviceTime),
+  serviceLocation: text(INVOICE_LIMITS.serviceLocation),
+  ticketNumber: text(INVOICE_LIMITS.ticketNumber),
+  participant: text(INVOICE_LIMITS.participant),
   paymentTermDays: int(0, TEXT_LIMITS.maxPaymentTermDays),
   taxTreatment: oneOf<TaxTreatment>(TAX_TREATMENTS),
   orderReference: text(INVOICE_LIMITS.orderReference),
@@ -587,10 +601,13 @@ export const validateExpense: Check<ExpenseFile> = objectOf<ExpenseFile>({
   id: expenseId,
   date: isoDate,
   supplier: text(EXPENSE_LIMITS.supplier),
+  supplierId: nullable(contactId),
   reference: text(EXPENSE_LIMITS.reference),
   gross: expenseAmount,
   taxTreatment: oneOf(EXPENSE_TAX_TREATMENTS),
   vatRate,
+  serviceDate: nullable(isoDate),
+  invoiceDate: nullable(isoDate),
   category: text(EXPENSE_LIMITS.category),
   accountId: nullable(accountId),
   note: text(EXPENSE_LIMITS.note),

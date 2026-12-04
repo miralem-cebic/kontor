@@ -44,7 +44,7 @@ export function TextField({
   value: string;
   onChange: (value: string) => void;
   required?: boolean;
-  type?: 'text' | 'email' | 'tel' | 'date' | 'month';
+  type?: 'text' | 'email' | 'tel' | 'date' | 'month' | 'time';
   autoComplete?: string;
   inputMode?: 'text' | 'numeric' | 'decimal' | 'email' | 'tel';
   maxLength?: number;

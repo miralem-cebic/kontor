@@ -201,7 +201,7 @@ describe('the VAT status of the day (#77)', () => {
 
 describe('expenses with reverse charge (#34)', () => {
   const smallNow = sampleCompany({ tax: { ...sampleProfile().tax, vat: { kind: 'smallBusiness' } } });
-  const fee = makeExpense({ ...sampleExpense({ date: '2026-10-16', gross: cents(9_900), taxTreatment: 'euReverseCharge', vatRate: basisPoints(0) }), accountId: null });
+  const fee = makeExpense({ ...sampleExpense({ date: '2026-10-16', gross: cents(9_900), taxTreatment: 'euReverseCharge', vatRate: basisPoints(1_900) }), accountId: null, supplierId: null });
 
   it('a business with regular VAT owes and deducts the tax of the fee: Kz 46/47, 67, nothing to pay', () => {
     const r = buildUstva(COMPANY, docs(), none, expensesOf(fee), OCT);
@@ -224,11 +224,36 @@ describe('expenses with reverse charge (#34)', () => {
     expect(r?.dueDate).toBe('2026-11-10');
   });
 
+  it('counts the tax in the period in which it arises, from the day of the service, not the day of the payment (#32)', () => {
+    // performed on 20 September, invoiced on 15 November, paid on 20 November: the service of an EU supplier belongs to Q3
+    const late = makeExpense({
+      ...sampleExpense({ date: '2026-11-20', gross: cents(10_000), taxTreatment: 'euReverseCharge', vatRate: basisPoints(1_900), serviceDate: '2026-09-20', invoiceDate: '2026-11-15' }),
+      accountId: null,
+      supplierId: null,
+    });
+    const Q3 = { year: 2026, kind: 'quarter', index: 3 } as const;
+    const SEP = { year: 2026, kind: 'month', index: 9 } as const;
+    expect(field(buildUstva(COMPANY, docs(), none, expensesOf(late), Q3), 'euReverseCharge')).toMatchObject({ base: 10_000, tax: 1_900 });
+    expect(field(buildUstva(COMPANY, docs(), none, expensesOf(late), NOV), 'euReverseCharge')?.tax).toBe(0);
+    // a small business files for September, not for November
+    expect(owesReverseChargeTax(expensesOf(late), SEP)).toBe(true);
+    expect(owesReverseChargeTax(expensesOf(late), NOV)).toBe(false);
+    expect(buildUstva(smallNow, docs(), none, expensesOf(late), SEP)?.mode).toBe('smallBusiness');
+    expect(buildUstva(smallNow, docs(), none, expensesOf(late), NOV)).toBeNull();
+  });
+
+  it('takes the rate of the tax the person chose from the receipt: 7 % (#32)', () => {
+    const reduced = makeExpense({ ...fee, vatRate: basisPoints(700) });
+    const r = buildUstva(COMPANY, docs(), none, expensesOf(reduced), OCT);
+    expect(field(r, 'euReverseCharge')).toMatchObject({ base: 9_900, tax: 693 });
+    expect(field(r, 'inputTaxReverseCharge')?.tax).toBe(693);
+  });
+
   it('owesReverseChargeTax: an expense with reverse charge or from a third country, not a removed one', () => {
     expect(owesReverseChargeTax(expensesOf(fee))).toBe(true);
     expect(owesReverseChargeTax(expensesOf(fee), NOV)).toBe(false);
     expect(owesReverseChargeTax(expensesOf({ ...fee, deletedAt: '2026-10-30T10:00:00.000Z' }))).toBe(false);
-    expect(owesReverseChargeTax(expensesOf(makeExpense({ ...sampleExpense(), accountId: null })))).toBe(false);
+    expect(owesReverseChargeTax(expensesOf(makeExpense({ ...sampleExpense(), accountId: null, supplierId: null })))).toBe(false);
   });
 
   it('the CSV shows both numbers of a field and the table leaves out the fields a small business does not file', () => {

@@ -123,7 +123,7 @@ test('invoices: defaults from the customer, period of service, tax treatment, pa
 
   // the side panel lists the sections
   const sections = page.getByRole('navigation', { name: 'Abschnitte der Rechnung' });
-  await expect(sections.getByRole('button')).toHaveText(['Rechnung', 'Positionen', 'Steuer', 'Zahlung', 'Schlusstext', 'Ausstellen']);
+  await expect(sections.getByRole('button')).toHaveText(['Rechnung', 'Veranstaltung', 'Positionen', 'Steuer', 'Zahlung', 'Schlusstext', 'Ausstellen']);
 
   await page.getByRole('button', { name: 'Speichern' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Rechnungsentwurf für „Kunde GmbH“ gespeichert' })).toBeVisible();
@@ -137,7 +137,7 @@ test('invoices: defaults from the customer, period of service, tax treatment, pa
 
   const [file] = await readDocuments(page);
   expect(file).toMatchObject({
-    schemaVersion: 17,
+    schemaVersion: 19,
     kind: 'invoice',
     quoteId: null,
     date: isoToday(),
@@ -437,3 +437,75 @@ test('a small business invoices a service not taxable in Germany (§ 3a UStG): n
   expect(errors).toEqual([]);
 });
 
+
+test('an event invoice: time, place, ticket, participant and the organiser, kept as they were once issued (F32, F33)', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto(APP_URL);
+  await setUpCompany(page, { name: 'Alpha Studio', smallBusiness: false });
+  await addCustomer(page, { name: 'Kunde GmbH', address: true });
+  await addCustomer(page, { name: 'Event GmbH', address: true });
+
+  await nav(page, 'Rechnungen');
+  await page.getByRole('button', { name: 'Neue Rechnung' }).click();
+  await page.getByLabel('Kunde').selectOption({ label: 'Kunde GmbH' });
+  await page.getByLabel('Leistungsdatum').fill('2026-11-26');
+  const event = page.getByRole('region', { name: 'Veranstaltung' });
+
+  // an end time needs a start time, and on one day it comes after the start
+  await event.getByLabel('Ende (Uhrzeit)').fill('16:00');
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await expect(event.getByText('Bitte ausfüllen.')).toBeVisible();
+  await event.getByLabel('Beginn (Uhrzeit)').fill('17:00');
+  await expect(event.getByText('Muss an einem Tag nach dem Beginn liegen.')).toBeVisible();
+  await event.getByLabel('Beginn (Uhrzeit)').fill('09:00');
+  await expect(event.getByText('Muss an einem Tag nach dem Beginn liegen.')).toHaveCount(0);
+  await event.getByLabel('Ort').fill('Kongresszentrum, Wertheim');
+  await event.getByLabel('Ticket-Nr.').fill('T-4711');
+  await event.getByLabel('Teilnehmer').fill('Max Muster');
+  // any contact can be the organiser; the form says that the wording is the user's to check
+  await event.getByLabel('Veranstalter').selectOption({ label: 'Event GmbH' });
+  await expect(event.getByText(/kontor gibt keine Steuerberatung\./)).toBeVisible();
+  await page.getByRole('button', { name: 'Freie Position' }).click();
+  await line(page, 1).getByLabel('Bezeichnung').fill('Workshop');
+  await line(page, 1).getByLabel('Einzelpreis netto €').fill('490');
+  // the organiser changes no amount
+  await expect(page.getByLabel('Summen')).toContainText('Gesamtbetrag583,10 €');
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Rechnungsentwurf für „Kunde GmbH“ gespeichert' })).toBeVisible();
+
+  const [file] = await readDocuments(page);
+  expect(file).toMatchObject({
+    schemaVersion: 19,
+    serviceTime: { start: '09:00', end: '16:00' },
+    serviceLocation: 'Kongresszentrum, Wertheim',
+    ticketNumber: 'T-4711',
+    participant: 'Max Muster',
+    organiserId: expect.any(String),
+  });
+
+  // after a reload the list finds the invoice by its participant, and the form shows what was saved
+  await page.reload();
+  await nav(page, 'Rechnungen');
+  const rows = page.getByRole('table').getByRole('row');
+  await page.getByRole('searchbox').fill('max muster');
+  await expect(rows).toHaveCount(2);
+  await rows.nth(1).getByRole('button', { name: 'Kunde GmbH' }).click();
+  await expect(event.getByLabel('Beginn (Uhrzeit)')).toHaveValue('09:00');
+  await expect(event.getByLabel('Ende (Uhrzeit)')).toHaveValue('16:00');
+  await expect(event.getByLabel('Veranstalter')).toHaveValue(String(file?.['organiserId']));
+
+  // issued: the invoice shows them, and its snapshot keeps the organiser as it was
+  await page.getByRole('button', { name: 'Rechnung ausstellen' }).click();
+  await page.getByRole('group', { name: /^Rechnung jetzt ausstellen\?/ }).getByRole('button', { name: 'Jetzt ausstellen' }).click();
+  const number = `RE-${isoToday().slice(0, 4)}-0001`;
+  await expect(page.getByRole('heading', { name: `Rechnung ${number}` })).toBeVisible();
+  const facts = page.getByRole('region', { name: 'Rechnung', exact: true });
+  await expect(facts).toContainText('VeranstalterEvent GmbH');
+  await expect(facts).toContainText('Leistungsdatum26.11.2026, 09:00–16:00');
+  await expect(facts).toContainText('OrtKongresszentrum, Wertheim');
+  await expect(facts).toContainText('Ticket-Nr.T-4711');
+  await expect(facts).toContainText('TeilnehmerMax Muster');
+  const issued = (await readDocuments(page)).find((d) => (d['issued'] as { number?: string } | null)?.number === number);
+  expect(issued).toMatchObject({ participant: 'Max Muster', issued: { snapshot: { organiser: { name: 'Event GmbH' }, customer: { name: 'Kunde GmbH' } } } });
+  expect(errors).toEqual([]);
+});

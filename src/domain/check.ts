@@ -42,12 +42,17 @@ export type FieldProblem =
   | 'dateInFuture'
   | 'validUntil'
   | 'periodEnd'
+  | 'time'
+  | 'timeEnd'
   | 'payerRemoved'
   | 'payerVatId'
   | 'vatForSmallBusiness'
   | 'smallBusinessOnly'
   | 'httpsLink'
   | 'month'
+  | 'supplierRemoved'
+  /** The tax owed under § 13b UStG is 19 % or 7 %, never 0 */
+  | 'reverseChargeRate'
   | `iban.${IbanProblem}`
   | `pattern.${PatternProblem}`
   /** The quote pattern is the invoice pattern: a quote and an invoice would get the same numbers */

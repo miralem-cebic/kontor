@@ -131,7 +131,7 @@ describe('invoices with discounts', () => {
 
   it('a draft made from an invoice reads back with the same discounts', () => {
     const inv = sampleInvoice({ discount: amount(5000), lines: [sampleLine({ discount: percent(500) })] });
-    const r = readInvoice(draftFromInvoice('c1', 'account-1', inv, 'de', key), 'de', false);
+    const r = readInvoice(draftFromInvoice({ customerId: 'c1', accountId: 'account-1', organiserId: null }, inv, 'de', key), 'de', false);
     expect(r.ok && r.value.content).toMatchObject({ discount: amount(5000), lines: [expect.objectContaining({ discount: percent(500) })] });
   });
 

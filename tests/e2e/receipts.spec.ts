@@ -15,6 +15,7 @@ test('a receipt is copied into the folder, opened, removed, replaced by a link, 
   await page.getByRole('button', { name: 'Neue Ausgabe' }).click();
   await page.getByLabel('Lieferant').fill('Telekom');
   await page.getByLabel('Betrag in € (brutto)').fill('49,99');
+  await page.getByLabel('Umsatzsteuer auf dem Beleg').selectOption({ label: 'Deutsche Umsatzsteuer' });
   await page.getByRole('button', { name: 'Ausgabe speichern' }).click();
   await page.getByRole('button', { name: /^Telekom/ }).click();
   await expect(page.getByText('Noch kein Beleg.')).toBeVisible();

@@ -27,7 +27,7 @@ jobs:
       pull-requests: read
     steps:
       - name: Check that the PR title follows Conventional Commits
-        uses: amannn/action-semantic-pull-request@v6
+        uses: amannn/action-semantic-pull-request@66e72920af32222769c386d81f89656ebcb6d6d5 # v6.1.4
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -37,10 +37,10 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Check out repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Lint Markdown files
-        uses: DavidAnson/markdownlint-cli2-action@v25
+        uses: DavidAnson/markdownlint-cli2-action@3ce8f712b5d8f31acd8e201be6d97e3d2bb23eb7 # v25.1.0
         with:
           globs: "**/*.md"
 
@@ -50,10 +50,10 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Check out repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
 
@@ -67,7 +67,7 @@ jobs:
 
       - name: Upload traces of failed tests
         if: ${{ failure() }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: playwright-traces
           path: test-results/
@@ -84,13 +84,11 @@ jobs:
     name: docker
     uses: ./.github/workflows/docker.yml
 
-  # Pinned to engineering-baseline v0.1.0. baseline-ref selects the checker the workflow runs; without it
-  # the workflow runs main. baseline-ref is the tag, not the commit: npx (npm 10) cannot fetch a GitHub
-  # package by a full commit SHA ("GitFetcher requires an Arborist constructor"). On an update, change the
-  # commit in uses:, baseline-ref and "baseline" in baseline.json together: Dependabot only updates uses:.
+  # Pinned to the commit of engineering-baseline v0.6.0, tag in the comment. Since v0.2.0 the workflow runs the
+  # checker from the same commit, so this line pins the rules too. Dependabot updates it; change "baseline" in
+  # baseline.json in the same pull request.
   conformance:
     name: conformance
-    uses: miralem-cebic/engineering-baseline/.github/workflows/conformance.yml@a7e3acb3d2adb28d6a42d9c335bd35f2916d0e2c # v0.2.0
+    uses: miralem-cebic/engineering-baseline/.github/workflows/conformance.yml@54e2ab0898b8c10c7f460f6d43a58f68dd013397 # v0.6.0
     with:
       strict: false
-      baseline-ref: v0.1.0

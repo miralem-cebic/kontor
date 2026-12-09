@@ -18,9 +18,15 @@
 // - Due: by the 25th day after the period (Abs. 1 Satz 1, `tax/params`). The permanent extension of the advance returns does
 //   not apply to it (BZSt, https://www.bzst.de/EN/Businesses/VAT/Recapitulative_statement/Deadlines/deadlines_node.html).
 //
+// - The import file of the online form (#35): the help of the portal describes it ("Import von Meldelisten zur Zusammenfassenden
+//   Meldung", https://www.elster.de/eportal/helpGlobal?themaGlobal=zmdo_import_eop, CSV version 3.0, read on 3 December 2026):
+//   UTF-8 with a byte order mark, the version lines, the field names, then per line the VAT ID with its country code, the sum
+//   in whole euros ("eine ganze Zahl", at most 11 digits, a minus sign allowed) and the kind (L supply, S service, D triangular
+//   transaction), at most 1,500 lines, no empty line (`zmImportFile`).
+//
 // UNVERIFIED (not found in the law text; to confirm with the BZSt or a tax advisor):
-// - How cents are treated: the portal takes whole euros (the CSV import description of the BZSt, version of 2015, says "ganze
-//   Zahl"). kontor rounds the sum per recipient half away from zero (`zmWholeEuros`); the BZSt names no rule for it.
+// - How cents are treated: the portal takes whole euros ("Dieses Feld beinhaltet eine ganze Zahl", help of the import).
+//   kontor rounds the sum per recipient half away from zero (`zmWholeEuros`); the BZSt names no rule for it.
 // - That a cancellation in a later period is reported negative in that period, and not by correcting the earlier report
 //   (§ 18a Abs. 10 UStG: an incorrect report is to be corrected within one month). The law text says only "sinngemäß § 17".
 // - That the zero line of a recipient (a service and its cancellation in one period) can be left out.
@@ -28,6 +34,7 @@
 // Consequence worth knowing: an intra-community supply is tax-free only if the report was handed in correctly (§ 4 Nr. 1
 // Buchst. b UStG, https://www.gesetze-im-internet.de/ustg_1980/__4.html), which is why the VAT IDs are checked here.
 
+import { err, ok, type Result } from '../data/result';
 import { cents, divideRounded, sum, type Cents } from './money';
 import { addDays, endOfNextMonth } from './dates';
 import type { TaxTreatment } from './invoice';
@@ -297,4 +304,37 @@ export interface ZmConsistency {
 export function zmUstvaCheck(result: ZmResult, kz21Base: Cents): ZmConsistency {
   const diff = result.total.service - kz21Base;
   return { zm: result.total.service, ustva: kz21Base, difference: cents(diff), consistent: diff === 0 };
+}
+
+/* ---------- Import file of the online form ---------- */
+
+/** The import file of the online form, as its help describes it (see the top of this file); the format of the portal, not a tax value */
+export const ZM_IMPORT_FORMAT = {
+  /** "1. Zeile: Neueste CSV-Version der Importfunktion mit dem Präfix #v", and the version of the form as in the example of the help */
+  versionLines: ['#v3.0', '#ve3.2.1'],
+  header: 'Umsatzsteuer-Identifikationsnummer (USt-IdNr.),Summe (Euro),Art der Leistung',
+  /** "Es können maximal 1500 Datenzeilen in einer CSV-Datei importiert werden" */
+  maxLines: 1500,
+} as const;
+
+const IMPORT_KIND: Record<ZmKind, string> = { service: 'S', supply: 'L' };
+
+/** "AN(7,14)": the country code of two capitals, then letters, digits, + or *, 7 to 14 characters in all */
+const IMPORT_VAT_ID = /^[A-Z]{2}[A-Z0-9+*]{5,12}$/;
+
+/** Why kontor writes no import file: no line, a VAT ID the form does not take, or more lines than it takes */
+export type ZmImportProblem = 'empty' | 'vatId' | 'tooManyLines';
+
+/**
+ * The text of the import file for the lines of a report, lines separated by CR LF and without an empty last line ("Leere Zeilen
+ * sind nicht erlaubt"). The caller writes it as UTF-8 with a byte order mark. A line without a VAT ID of another EU state in the
+ * form the portal takes stops the file: the person corrects the contact first, as the view says.
+ */
+export function zmImportFile(r: ZmResult): Result<string, ZmImportProblem> {
+  if (r.lines.length === 0) return err('empty');
+  if (r.lines.length > ZM_IMPORT_FORMAT.maxLines) return err('tooManyLines');
+  const takes = (id: string) => IMPORT_VAT_ID.test(id) && isPlausibleEuVatId(id) && !id.startsWith('DE');
+  if (!r.lines.every((l) => takes(l.vatId))) return err('vatId');
+  const rows = r.lines.map((l) => `${l.vatId},${zmWholeEuros(l.base)},${IMPORT_KIND[l.kind]}`);
+  return ok([...ZM_IMPORT_FORMAT.versionLines, ZM_IMPORT_FORMAT.header, ...rows].join('\r\n'));
 }

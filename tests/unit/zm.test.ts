@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { basisPoints, cents } from '../../src/domain/money';
 import { taxParams } from '../../src/domain/tax/params';
 import { ustva, type UstvaPeriod } from '../../src/domain/ustva';
-import { ZM_PORTAL_URL, zm, zmDueDate, zmUstvaCheck, zmWholeEuros, type ZmInput, type ZmInvoice, type ZmResult } from '../../src/domain/zm';
+import { ZM_IMPORT_FORMAT, ZM_PORTAL_URL, zm, zmDueDate, zmImportFile, zmUstvaCheck, zmWholeEuros, type ZmInput, type ZmInvoice, type ZmResult } from '../../src/domain/zm';
 import { isWebUrl } from '../../src/domain/links';
 import { fcParams } from './fixtures';
 
@@ -320,5 +320,35 @@ describe('the portal', () => {
   it('is an https link', () => {
     expect(isWebUrl(ZM_PORTAL_URL)).toBe(true);
     expect(ZM_PORTAL_URL.startsWith('https://')).toBe(true);
+  });
+});
+
+// The import file of the online form (#35), as the help of the portal describes it: "Import von Meldelisten zur Zusammenfassenden
+// Meldung", https://www.elster.de/eportal/helpGlobal?themaGlobal=zmdo_import_eop, read on 3 December 2026 (CSV version 3.0).
+describe('the import file of the online form', () => {
+  it('worked example: the version lines, the header, one line per recipient and kind with the sum in whole euros, no empty last line', () => {
+    const r = run([service({ net: cents(100_049) }), supply(), service({ id: 's2', number: 'RE-2026-0003', customerCountry: 'GR', customerVatId: 'EL094259216', net: cents(25_050) })]);
+    const file = zmImportFile(r);
+    expect(file).toEqual({
+      ok: true,
+      value: ['#v3.0', '#ve3.2.1', 'Umsatzsteuer-Identifikationsnummer (USt-IdNr.),Summe (Euro),Art der Leistung', 'EL094259216,251,S', 'FR40303265045,5000,L', 'IE6388047V,1000,S'].join('\r\n'),
+    });
+  });
+
+  it('a cancellation is a negative sum with a minus sign', () => {
+    const r = run([service({ isCancellation: true, net: cents(-100_000) })]);
+    expect(zmImportFile(r)).toMatchObject({ ok: true, value: expect.stringContaining('IE6388047V,-1000,S') });
+  });
+
+  it('is refused while a line has no VAT ID, or one the form does not take (a German one, the wrong form)', () => {
+    expect(zmImportFile(run([service({ customerVatId: '' })]))).toEqual({ ok: false, error: 'vatId' });
+    expect(zmImportFile(run([service({ customerVatId: 'DE136695976' })]))).toEqual({ ok: false, error: 'vatId' });
+    expect(zmImportFile(run([service({ customerVatId: 'IE1' })]))).toEqual({ ok: false, error: 'vatId' });
+  });
+
+  it('is refused for an empty report and for more lines than the form takes', () => {
+    expect(zmImportFile(run([]))).toEqual({ ok: false, error: 'empty' });
+    const many = Array.from({ length: ZM_IMPORT_FORMAT.maxLines + 1 }, (_, i) => service({ id: `s${i}`, number: `RE-${i}`, customerVatId: `IE${String(1_000_000 + i)}A` }));
+    expect(zmImportFile(run(many))).toEqual({ ok: false, error: 'tooManyLines' });
   });
 });

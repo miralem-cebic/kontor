@@ -84,7 +84,7 @@ test('expenses (#32): the tax owed under § 13b with its rate and days, the hint
   await page.getByRole('textbox', { name: 'Ort', exact: true }).fill('Cork');
   await page.getByRole('textbox', { name: 'Land', exact: true }).fill('IE');
   await page.getByRole('button', { name: 'Speichern' }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'gespeichert' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: '„Apple Distribution International“ gespeichert' })).toBeVisible();
 
   await page.getByRole('button', { name: 'Ausgaben' }).click();
   await page.getByRole('button', { name: 'Neue Ausgabe' }).click();
@@ -110,7 +110,7 @@ test('expenses (#32): the tax owed under § 13b with its rate and days, the hint
   await page.getByLabel('Datum der Leistung').fill('2026-09-20');
   await expect(page.getByRole('note').filter({ hasText: 'Du schuldest 6,93 €' })).toContainText('Zeitraums mit dem 20.09.2026');
   await page.getByRole('button', { name: 'Ausgabe speichern' }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'gespeichert' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'Ausgabe von „Apple Distribution International“ gespeichert' })).toBeVisible();
 
   await expect.poll(() => expenseFiles(page)).toHaveLength(1);
   const [saved] = await expenseFiles(page);

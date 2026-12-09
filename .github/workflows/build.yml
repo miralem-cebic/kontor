@@ -1,5 +1,6 @@
 # Reusable build workflow. Called by ci.yml for pull requests and by release.yml for tags.
-# Runs lint, tests and the production build, then packages dist/ into a zip with a SHA-256 checksum.
+# Runs lint, tests and the production build, then packages dist/ into a zip with a SHA-256 checksum and a
+# CycloneDX SBOM of the production dependencies bundled into it.
 name: Build
 
 on:
@@ -24,11 +25,11 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Check out repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Node.js
         if: ${{ hashFiles('package.json') != '' }}
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
 
@@ -82,7 +83,9 @@ jobs:
           done
           echo "::warning::npm's audit service returned no report in 3 attempts, so the production dependencies were not audited in this run. Re-run the job to audit them."
 
-      - name: Create package and checksum
+      # SEC-002 (engineering-baseline): the SBOM lists the production dependencies, which the build bundles into
+      # the script; the dev tooling does not ship. release.yml attaches everything in release/ to the release.
+      - name: Create package, checksum and SBOM
         env:
           VERSION: ${{ inputs.version }}
         run: |
@@ -94,10 +97,11 @@ jobs:
           ARCHIVE="kontor-${VERSION}.zip"
           (cd "$APP_DIR" && zip -r -q "$GITHUB_WORKSPACE/release/$ARCHIVE" .)
           (cd release && sha256sum "$ARCHIVE" > "$ARCHIVE.sha256")
+          npm sbom --omit dev --sbom-format cyclonedx --sbom-type application > "release/kontor-${VERSION}.cdx.json"
           ls -lh release
 
       - name: Upload package
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: kontor-package
           path: release/

@@ -12,7 +12,7 @@ import { batchesOf, planContactRows, planItemRows, type ImportKind, type Mapping
 import type { ItemProfile } from '../domain/item';
 import type { MoneyLocale } from '../domain/money';
 import { unitText } from '../lib/labels';
-import { addContact, addItem, undoContactImport, undoItemImport, useApp } from '../store/appStore';
+import { addContacts, addItems, undoContactImport, undoItemImport, useApp } from '../store/appStore';
 
 /** A file as a sheet: the header line as text, and the rows; a number keeps the form the file has (decimal point) */
 export interface ImportSheet {
@@ -64,25 +64,15 @@ export function planImport(kind: ImportKind, sheet: ImportSheet, mapping: Mappin
   return { kind, rows: planItemRows(rows, mapping, company?.invoiceDefaults.itemPattern ?? null, taken, decimal, unitText) };
 }
 
-/** Writes the rows that are fine, as one batch. Returns the batch (null when no row was fine) and the counts. */
+/** Writes the rows that are fine, as one batch in one store update (#91). Returns the batch (null when no row was fine) and the counts. */
 export function runImport(plan: ImportPlan): { batch: ImportBatchId | null; imported: number; skipped: number } {
   const batch = newImportBatchId();
-  let imported = 0;
-  if (plan.kind === 'contacts') {
-    for (const row of plan.rows) {
-      if (!row.outcome.ok) continue;
-      addContact(row.outcome.value, batch);
-      imported += 1;
-    }
-  } else {
-    for (const row of plan.rows) {
-      if (!row.outcome.ok) continue;
-      addItem(row.outcome.value, batch);
-      imported += 1;
-    }
-  }
+  const imported = plan.kind === 'contacts' ? addContacts(okValues(plan.rows), batch).length : addItems(okValues(plan.rows), batch).length;
   return { batch: imported > 0 ? batch : null, imported, skipped: plan.rows.length - imported };
 }
+
+/** The checked values of the rows that are fine */
+const okValues = <P>(rows: readonly PlannedRow<P>[]): P[] => rows.flatMap((row) => (row.outcome.ok ? [row.outcome.value] : []));
 
 /** The imports of a kind that still have records in the open company, newest first */
 export function batchesOfKind(kind: ImportKind) {

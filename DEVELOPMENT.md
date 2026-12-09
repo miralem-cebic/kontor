@@ -144,7 +144,8 @@ src/
     repository.ts              Repository interface, StorageError
     result.ts                  Result instead of exceptions
     persister.ts               Watches the store, writes changes (400 ms debounce), emergency copy in localStorage
-    maintenance.ts             Daily backup (14 kept); the only place that removes files
+    backup.ts                  The lines of the daily backup (JSONL, gzipped, made a chunk at a time)
+    maintenance.ts             Daily backup (14 kept, 500 MB at most); the only place that removes files
     fs/FsRepository.ts         Repository on a FileSystemDirectoryHandle
     fs/handleStore.ts          The company folders of this browser (several handles, IndexedDB)
     fs/memoryFs.ts             In-memory folder (unit tests)
@@ -175,7 +176,7 @@ src/
 2. No entry: the setup assistant. Otherwise the last opened company (`prefs.lastCompany`) or the first one.
 3. If the browser still has write permission, the company is loaded; otherwise "Continue with …" asks for permission (needs a click).
    Before its records are read, the window takes the Web Lock of the company (`app/companyLock.ts`, `kontor.company.<id>`) and holds it while the company is open. A second window of the same browser does not get it and shows that the company is open elsewhere (`busy`); "Open here" takes the lock over. The first window then writes what is pending, closes the company, shows that it was opened elsewhere and says so on the `BroadcastChannel` `kontor.session`; the new window waits for that (at most 3 s) and reads `company.json` again. This guards against a second tab, not against a second device.
-4. Loading: `readCompany` (validated), the records of every kind (`loadContacts`, `loadItems`, `loadDocuments`, …; a broken file is left out and kept in `loadIssues` of the store), then the store, the persister, an emergency copy from an earlier session if it is newer, the logo and the daily backup. One toast sums up the load; the files that could not be read stay listed with their reason on the overview, the reports and the taxes (`LoadIssuesNotice`), and while there are any, no daily backup is written, so that the older, complete backups are not pushed out.
+4. Loading: `readCompany` (validated), the records of every kind (`loadContacts`, `loadItems`, `loadDocuments`, …; a broken file is left out and kept in `loadIssues` of the store), then the store, the persister, an emergency copy from an earlier session if it is newer, the logo and, once the page is idle, the daily backup (`app/backup.ts`; a failure shows in the sidebar). One toast sums up the load; the files that could not be read stay listed with their reason on the overview, the reports and the taxes (`LoadIssuesNotice`), and while there are any, no daily backup is written, so that the older, complete backups are not pushed out.
 5. The switcher opens another company: it asks for permission first (while the click counts as a user gesture), then writes what is pending and closes the current company.
 
 "Add company" runs the assistant while the current company stays open. A folder that already holds a company is opened directly. A folder that is empty becomes the company folder; in a folder that is not empty, a subfolder named after the company is created on "Finish". Nothing is written before "Finish": the logo first, `company.json` last, so a folder counts as set up only when it is complete.
@@ -206,7 +207,8 @@ kontor writes `company.json`, `contacts/`, `items/`, `documents/` (with `documen
 <company folder>/
   company.json            { schemaVersion, id, name, owner, address, contact, logo, tax, invoiceDefaults, bank, createdAt, fieldUpdatedAt }
   assets/logo-<hash>.<ext> logo files, named after the start of their SHA-256, never overwritten
-  backups/<YYYY-MM-DD>.json { schemaVersion, createdAt, company, contacts, items, documents, payments, dunnings, quoteStatuses, expenses, payouts }
+  backups/<YYYY-MM-DD>.jsonl.gz gzipped JSON lines: { kind: 'backup', schemaVersion, createdAt }, then { kind, record } per record (`BackupLine`);
+                          earlier versions wrote backups/<YYYY-MM-DD>.json { schemaVersion, createdAt, company, contacts, … }
   contacts/<id>.json      customers and suppliers, file name = contact ID; other names (conflict copies) are not read
   items/<id>.json         catalogue of items and services, named like contacts
   documents/<id>.json     quotes, invoices and cancellation invoices, named like contacts

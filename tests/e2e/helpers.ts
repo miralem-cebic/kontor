@@ -13,6 +13,8 @@ export const test = base.extend({
   context: async ({ context }, provide) => {
     await context.addInitScript(() => {
       window.__kontorE2E = true;
+      // the tests take the files kontor saves as downloads; a test of the dialog that asks where to save sets its own (#92)
+      Object.defineProperty(window, 'showSaveFilePicker', { value: undefined, configurable: true, writable: true });
     });
     await provide(context);
   },

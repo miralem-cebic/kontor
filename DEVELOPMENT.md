@@ -24,7 +24,8 @@ The project should not live inside a synced folder such as OneDrive, because `no
 | `npm run lint:md` | markdownlint-cli2 over all Markdown files, with the rules in `.markdownlint.jsonc` (the same tool and rules as the CI job `markdown-lint`) |
 | `npm test` | Unit and property tests (Vitest, `tests/unit`) |
 | `npm run test:e2e` | Build, then Playwright tests against `dist/index.html` via `file://` in the installed Chrome |
-| `npm run check:file` | Build acceptance test: opens `dist/index.html` via `file://` and checks console, secure context, API, font |
+| `npm run check:file` | Build acceptance test: checks the size budget of `dist/assets/`, opens `dist/index.html` via `file://` and checks console, secure context, API, font |
+| `npm run fonts:subset` | Makes the font subsets the PDFs embed (`src/pdf/assets/`) from `@expo-google-fonts/inter`; after a font update or a change of its character ranges |
 | `npm run verify` | The definition of done: `lint:md`, `lint`, `test`, `build` and `check:file`, in this order, stopping at the first failure. It does not run `typecheck` separately, because `build` does |
 | `npm run verify:full` | `verify`, then `test:e2e`. Needs an installed Chrome and takes longer, which is why e2e is not part of `verify` |
 | `scripts/docker-smoke.sh [image]` | Smoke test of the container image (default `kontor:test`, built with `docker build -t kontor:test .`): starts it like `compose.yaml` does and checks the page, the script, the security headers, compression, 404, the non-root user and the health check. Runs in CI for every pull request (job `docker`) |
@@ -69,8 +70,9 @@ Chrome blocks module scripts and CORS requests under `file://`. Therefore:
 
 - `vite.config.ts`: `format: 'iife'`, no code splitting, `base: './'`, `modulePreload: false`.
 - `build/fileProtocol.ts`: a Vite plugin that removes `type="module"` and `crossorigin` from the built `index.html` and loads the script with `defer`. It fails the build if `type="module"` remains.
-- The Inter font (`@fontsource/inter`, Latin subset: umlauts, ß and € included) is embedded as a `data:` URL in the CSS.
-- The PDFs embed Inter as static TTF files (`@expo-google-fonts/inter`, full character set) and an sRGB ICC profile (`src/pdf/assets/`). `src/pdf/assets.ts` imports them with `?inline`, so they are part of the script as `data:` URLs and decoded when the first PDF is made; `*.icc` is listed in `assetsInclude` of `vite.config.ts` and `vitest.config.ts`. With pdf-lib and fontkit the script is about 2.3 MB.
+- The Inter font (`@fontsource/inter`, Latin subset: umlauts, ß and € included) is embedded as a `data:` URL in the CSS: only the woff2 files of the weights 400, 500 and 600 (`src/styles/fonts.css`); bold text uses 600 (`src/styles/base.css`).
+- The PDFs embed subsets of Inter (made from the static TTF files of `@expo-google-fonts/inter` by `npm run fonts:subset`, see `src/pdf/assets/README.md`) and an sRGB ICC profile (`src/pdf/assets/`). `src/pdf/assets.ts` imports them with `?inline`, so they are part of the script as `data:` URLs and decoded when the first PDF is made; `*.icc` is listed in `assetsInclude` of `vite.config.ts` and `vitest.config.ts`. With pdf-lib and fontkit the script is about 2 MB.
+- `npm run check:file` also checks the size budget: `dist/assets/` holds only `app.js` (at most 2 MiB) and `style.css` (at most 128 KiB). The script is parsed on every start, from disk and without a cache.
 - The same plugin adds a Content Security Policy (`CONTENT_SECURITY_POLICY`): no network access (`connect-src 'none'`), scripts only from the build, images from the build, `data:` and `blob:` (the logo). It is not added in `npm run dev`, because the dev server injects inline scripts. `npm run check:file` reports a refused inline script as a console error, which fails the check.
 
 ## Container image

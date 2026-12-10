@@ -17,12 +17,12 @@
     "lint:md": "markdownlint-cli2 \"**/*.md\" \"#**/node_modules\" \"#.claude/worktrees\"",
     "test": "vitest run",
     "test:e2e": "npm run build && playwright test",
-    "check:file": "node scripts/check-file-protocol.mjs"
+    "check:file": "node scripts/check-file-protocol.mjs",
+    "fonts:subset": "node scripts/subset-pdf-fonts.mjs"
   },
   "dependencies": {
     "@cantoo/fontkit": "^2.0.12",
     "@cantoo/pdf-lib": "^2.11.1",
-    "@expo-google-fonts/inter": "^0.4.2",
     "@fontsource/inter": "^5.3.0",
     "date-fns": "^4.4.0",
     "react": "^19.3.1",
@@ -31,6 +31,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@expo-google-fonts/inter": "^0.4.2",
     "@playwright/test": "^1.63.0",
     "@types/node": "^26.6.4",
     "@types/react": "^19.3.0",

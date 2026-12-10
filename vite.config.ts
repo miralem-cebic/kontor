@@ -12,7 +12,7 @@ export default defineConfig({
   build: {
     target: 'chrome120',
     modulePreload: false,
-    // one script with the PDF library and its fonts (about 2.3 MB); the app is opened from disk, not downloaded (ADR 0005)
+    // one script with the PDF library and its fonts (about 2 MB, budget in scripts/check-file-protocol.mjs); the app is opened from disk, not downloaded (ADR 0005)
     chunkSizeWarningLimit: 4096,
     cssCodeSplit: false,
     // embed fonts as data: URLs so that no font request is needed under file://

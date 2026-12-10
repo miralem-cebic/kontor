@@ -115,7 +115,7 @@ test('the setup assistant checks each step and writes the company folder', async
   const files = await readFolders(page);
   const company = await readCompanyFile(page, 'Ordner-1');
   expect(company).toMatchObject({
-    schemaVersion: 18,
+    schemaVersion: 19,
     name: 'Muster Design',
     address: { street: 'Hauptstraße 1', postalCode: '50667', city: 'Köln', country: 'DE' },
     tax: {
@@ -133,7 +133,8 @@ test('the setup assistant checks each step and writes the company folder', async
   const logo = company['logo'] as { file: string; sha256: string };
   expect(logo.file).toBe(`logo-${logo.sha256.slice(0, 16)}.png`);
   expect(Object.keys(files)).toContain(`Ordner-1/assets/${logo.file}`);
-  expect(Object.keys(files)).toContain(`Ordner-1/backups/${isoToday()}.json`);
+  // the daily backup is written once the page is idle (#93)
+  await expect.poll(async () => Object.keys(await readFolders(page))).toContain(`Ordner-1/backups/${isoToday()}.jsonl.gz`);
   await expect(page.locator('.sw-logo img')).toBeVisible();
   expect(errors).toEqual([]);
 });

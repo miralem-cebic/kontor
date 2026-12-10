@@ -91,8 +91,9 @@ export async function downloadDocumentPdf(id: DocumentId): Promise<PdfResult> {
   const accountId = doc.kind === 'invoice' ? doc.accountId : company.bank.defaultAccountId;
   const account: BankAccount | null = company.bank.accounts.find((a) => a.id === accountId) ?? null;
   const customer = contacts.get(doc.customerId) ?? null;
+  const organiser = doc.kind === 'invoice' && doc.organiserId ? (contacts.get(doc.organiserId) ?? null) : null;
   try {
-    const pdf = await makeDocumentPdf({ company, document: doc, customer, account, lang: customer?.language ?? 'de', number: null }, await logoImage());
+    const pdf = await makeDocumentPdf({ company, document: doc, customer, account, organiser, lang: customer?.language ?? 'de', number: null }, await logoImage());
     saveFile(pdf.bytes, pdf.fileName, 'application/pdf');
     return { ok: true, fileName: pdf.fileName, missing: pdf.missing, changed: false };
   } catch (e) {

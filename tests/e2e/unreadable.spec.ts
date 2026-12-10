@@ -16,7 +16,9 @@ test('files that cannot be read are listed on the overview, the reports and the 
   await page.getByRole('button', { name: 'Speichern' }).click();
   await expect(page.getByRole('status').filter({ hasText: '„Kunde GmbH“ gespeichert' })).toBeVisible();
 
-  // a sync client leaves a half-written contact and a document of a newer kontor; today's backup is gone
+  // a sync client leaves a half-written contact and a document of a newer kontor; today's backup (written once the page
+  // was idle, #93) is gone
+  await expect.poll(async () => Object.keys(await readFolders(page)).some((p) => p.includes('/backups/'))).toBe(true);
   const files = await readFolders(page);
   const contactPath = Object.keys(files).find((p) => p.includes('/contacts/'))!;
   const folder = contactPath.split('/')[0]!;
@@ -26,7 +28,7 @@ test('files that cannot be read are listed on the overview, the reports and the 
       const key = (path: string) => `kontor.e2e.dir.${path.replace('/', ':f:')}`;
       localStorage.setItem(key(contactPath), JSON.stringify({ c: '{"schemaVersion": 17, "id": ', m: Date.now() }));
       localStorage.setItem(`kontor.e2e.dir.${folder}:f:documents/${documentId}.json`, JSON.stringify({ c: JSON.stringify({ schemaVersion: 999, id: documentId }), m: Date.now() }));
-      localStorage.removeItem(`kontor.e2e.dir.${folder}:f:backups/${today}.json`);
+      localStorage.removeItem(`kontor.e2e.dir.${folder}:f:backups/${today}.jsonl.gz`);
     },
     { folder, contactPath, documentId, today: isoToday() },
   );

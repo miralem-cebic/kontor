@@ -225,6 +225,52 @@ describe('issue', () => {
   });
 });
 
+describe('issuing on behalf of an organiser (F33)', () => {
+  let organiser: ContactFile;
+  beforeEach(() => {
+    organiser = makeContact(sampleContact({ name: 'Event GmbH', roles: { customer: false, supplier: true }, vatId: 'DE123456789' }));
+  });
+  const withOrganiser = (over: Partial<IssueContext> = {}) => ctx({ contacts: new Map([[customer.id, customer], [organiser.id, organiser]]), ...over });
+
+  async function organisedDraft(): Promise<InvoiceFile> {
+    const inv = makeInvoice(customer.id, company.bank.defaultAccountId, sampleInvoice(), null, organiser.id);
+    must(await repo.saveDocument(inv));
+    documents.set(inv.id, inv);
+    return inv;
+  }
+
+  it('keeps the organiser in the snapshot as it was, and the cancellation keeps it too', async () => {
+    const inv = await organisedDraft();
+    const r = await issue(inv.id, withOrganiser());
+    if (!r.ok) throw new Error(r.failure);
+    documents.set(r.document.id, r.document);
+    expect(r.document.organiserId).toBe(organiser.id);
+    expect(r.document.issued?.snapshot.organiser).toMatchObject({ name: 'Event GmbH', vatId: 'DE123456789' });
+    // the totals and the customer are those of the invoice: the organiser changes neither
+    expect(r.document.issued?.snapshot.customer.name).toBe('Kunde GmbH');
+    expect(invoiceTotals(r.document, false)).toEqual(invoiceTotals(inv, false));
+
+    organiser = { ...organiser, name: 'Anders AG', deletedAt: '2026-11-01T00:00:00.000Z' };
+    const c = await cancel(r.document.id, withOrganiser({ now: new Date('2026-11-05T09:00:00Z') }));
+    if (!c.ok) throw new Error(c.failure);
+    expect(c.document.organiserId).toBe(organiser.id);
+    expect(c.document.issued?.snapshot.organiser?.name).toBe('Event GmbH');
+  });
+
+  it('an invoice without an organiser, and a finalized quote, have none in their snapshot', async () => {
+    const issued = await issueOk((await draft()).id);
+    expect(issued.issued?.snapshot.organiser).toBeNull();
+  });
+
+  it('refuses an invoice whose organiser was deleted or is gone, and writes nothing', async () => {
+    const inv = await organisedDraft();
+    organiser = { ...organiser, deletedAt: '2026-10-30T00:00:00.000Z' };
+    expect(await issue(inv.id, withOrganiser())).toEqual({ ok: false, failure: 'notReady' });
+    expect(await issue(inv.id, ctx())).toEqual({ ok: false, failure: 'notReady' });
+    expect(must(await repo.listIssuedFiles('invoice'))).toEqual([]);
+  });
+});
+
 describe('cancel', () => {
   const later = { now: new Date('2026-11-05T09:00:00Z') };
 
@@ -349,6 +395,7 @@ describe('issueQuote', () => {
     const done = await finalizeOk(q.id);
     expect(done.issued).toMatchObject({ number: 'AN-2026-0001', counter: 1, counterKey: '2026', issuedAt: '2026-10-31T10:00:00.000Z', pdf: { file: 'AN-2026-0001.pdf' } });
     expect(done.issued?.snapshot.customer.name).toBe('Kunde GmbH');
+    expect(done.issued?.snapshot.organiser).toBeNull();
     // the quote shows the default account in its footer
     expect(done.issued?.snapshot.account).toEqual({ kind: 'bank', name: 'Geschäftskonto', holder: 'Erika Mustermann', iban: 'DE89370400440532013000', bic: 'COBADEFFXXX' });
     expect({ ...done, issued: null }).toEqual(q);

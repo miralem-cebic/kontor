@@ -19,7 +19,7 @@ const irish = makeContact(sampleContact({ name: 'Apps Ireland Ltd', address: { s
 // 1,362.50 € net (12.5 h at 85 € and 300 €), no VAT: a reverse charge to Ireland, performed in October 2026
 const issuedService = (number = 'RE-2026-0001', customer = irish): InvoiceFile & { issued: NonNullable<InvoiceFile['issued']> } => ({
   ...makeInvoice(customer.id, ACCOUNT_ID, sampleInvoice({ taxTreatment: 'reverseCharge' }), null),
-  issued: sampleIssued(number, { snapshot: { company: sampleProfile(), customer, account: sampleAccount() } }),
+  issued: sampleIssued(number, { snapshot: { company: sampleProfile(), customer, account: sampleAccount(), organiser: null } }),
 });
 const docs = (...list: DocumentFile[]): Map<DocumentId, DocumentFile> => new Map(list.map((d) => [d.id, d]));
 const none = new Map<string, never>();
@@ -39,7 +39,7 @@ describe('buildZm', () => {
     const draft = makeInvoice(irish.id, ACCOUNT_ID, sampleInvoice({ taxTreatment: 'reverseCharge' }), null);
     const deleted: InvoiceFile = { ...issuedService('RE-2026-0002'), deletedAt: '2026-11-01T10:00:00.000Z' };
     const smallProfile = sampleProfile({ tax: { ...sampleProfile().tax, vat: { kind: 'smallBusiness' } } });
-    const small: InvoiceFile = { ...issuedService('RE-2026-0003'), issued: sampleIssued('RE-2026-0003', { snapshot: { company: smallProfile, customer: irish, account: sampleAccount() } }) };
+    const small: InvoiceFile = { ...issuedService('RE-2026-0003'), issued: sampleIssued('RE-2026-0003', { snapshot: { company: smallProfile, customer: irish, account: sampleAccount(), organiser: null } }) };
     expect(buildZm(COMPANY, docs(draft, deleted, small), none, none, Q4)?.zm.lines).toEqual([]);
   });
 

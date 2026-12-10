@@ -146,7 +146,7 @@ describe('quotesTable and invoicesTable', () => {
   it('a small business has no VAT in its invoices: the VAT is 0,00 and the gross amount equals the net amount', () => {
     const base = sampleIssued().snapshot.company;
     const smallBusinessCompany = { ...base, tax: { ...base.tax, vat: { kind: 'smallBusiness' as const } } };
-    const issued: InvoiceFile = { ...makeInvoice(customer.id, ACCOUNT_ID, sampleInvoice(), null), issued: sampleIssued('RE-2026-0002', { snapshot: { company: smallBusinessCompany, customer: sampleContact(), account: sampleIssued().snapshot.account } }) };
+    const issued: InvoiceFile = { ...makeInvoice(customer.id, ACCOUNT_ID, sampleInvoice(), null), issued: sampleIssued('RE-2026-0002', { snapshot: { company: smallBusinessCompany, customer: sampleContact(), account: sampleIssued().snapshot.account, organiser: null } }) };
     const table = invoicesTable([issued], false, contacts);
     const cells = cellsOf(table, 1);
     expect(cells[7]).toBe('0,00');

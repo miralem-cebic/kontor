@@ -19,6 +19,7 @@ const source = (over: Parameters<typeof sampleInvoice>[0] = {}): PdfSource => ({
   document: makeInvoice(customer.id, account.id, sampleInvoice(over), null),
   customer,
   account,
+  organiser: null,
   lang: 'de',
   number: null,
 });

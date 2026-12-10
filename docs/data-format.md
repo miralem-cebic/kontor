@@ -25,7 +25,7 @@ Eine Firma hat einen Ordner. Er enthält diese Dateien und Unterordner:
 | `belege/<jahr>/<id>-<name>` | Die Belege zu den Ausgaben, als Datei kopiert |
 | `numbering/<bereich>.json` | Der Zähler der Nummernkreise (Rechnungen, Angebote) |
 | `audit/<JJJJ-MM>.jsonl` | Das Protokoll: eine JSON-Zeile je Vorgang, nur angehängt |
-| `backups/<JJJJ-MM-TT>.json` | Die tägliche Sicherung der Daten |
+| `backups/<JJJJ-MM-TT>.jsonl.gz` | Die tägliche Sicherung aller Datensätze, siehe unten (ältere Versionen von kontor schrieben `backups/<JJJJ-MM-TT>.json`) |
 | `.kontor/emergency-copy.key` | Ein zufälliger Schlüssel (32 Byte als 64 Hexziffern), mit dem kontor die Notfallkopie ungespeicherter Änderungen im Browser signiert. Versteckt, nicht im ZIP-Export; fehlt er, legt kontor einen neuen an |
 
 Der Ordner `listen/` ist im ZIP-Export dabei; er liegt nicht im Firmenordner. Er enthält jede Liste als CSV-Datei, siehe unten.
@@ -34,14 +34,14 @@ Versteckte Dateien (sie beginnen mit einem Punkt) und Hilfsdateien von Sync-Prog
 
 ## Die Dateien
 
-Die Datensätze sind JSON in UTF-8, jeder hat ein Feld `schemaVersion`; die aktuelle Version ist 17. PDFs, Belege und das Logo sind Dateien wie sie sind. Ältere Versionen werden beim Lesen auf die aktuelle gebracht, und ältere Versionen von kontor lehnen Dateien einer neueren Version ab, statt sie zu überschreiben.
+Die Datensätze sind JSON in UTF-8, jeder hat ein Feld `schemaVersion`; die aktuelle Version ist 19. PDFs, Belege und das Logo sind Dateien wie sie sind. Ältere Versionen werden beim Lesen auf die aktuelle gebracht, und ältere Versionen von kontor lehnen Dateien einer neueren Version ab, statt sie zu überschreiben.
 
 Die wichtigsten Felder:
 
 - **Firma** (`company.json`): `invoiceDefaults` enthält die Nummernmuster, `paymentTermDays`, den Freitext `footer` und `footerParts`: je `true` oder `false` für `address`, `phone` und `email`, ob die Fußzeile der Dokumente Name und Anschrift, Telefon und E-Mail zeigt. Steuernummer bzw. USt-IdNr. und Bankverbindung stehen immer darin.
 - **Kontakte** (`contacts/`): `kind` (`company` oder `person`), `roles` (Kunde und/oder Lieferant), `name`, `customerNumber`, `address`, `contact` (E-Mail, Telefon), `vatId` (EU-USt-IdNr.), `leitwegId`, `paymentTermDays`, `language` (`de` oder `en`), `deletedAt`.
 - **Artikel** (`items/`): `number`, `name`, `description`, `unit` (ein Code der UN/ECE-Empfehlung 20, zum Beispiel `HUR` für Stunde), `netPrice`, `vatRate`, `deletedAt`.
-- **Dokumente** (`documents/`): `kind` (`quote` oder `invoice`), `customerId`, `date`, `lines` (Menge, Einheit, Preis je Einheit, Umsatzsteuersatz), `discount`, bei Rechnungen `service`, `paymentTermDays`, `taxTreatment`, `accountId`; ausgestellte Dokumente haben `issued` mit Nummer, Zeitpunkt, Kopie der Stammdaten zu diesem Zeitpunkt und der Prüfsumme des PDFs.
+- **Dokumente** (`documents/`): `kind` (`quote` oder `invoice`), `customerId`, `date`, `lines` (Menge, Einheit, Preis je Einheit, Umsatzsteuersatz), `discount`, bei Rechnungen `service`, `paymentTermDays`, `taxTreatment`, `accountId`, für eine Veranstaltung `serviceTime` (Beginn und Ende als `HH:MM`, oder `null`), `serviceLocation`, `ticketNumber`, `participant` (leer, wenn nicht angegeben) und `organiserId` (der Kontakt, der als Veranstalter auf der Rechnung steht, oder `null`); ausgestellte Dokumente haben `issued` mit Nummer, Zeitpunkt, Kopie der Stammdaten zu diesem Zeitpunkt (Unternehmen, Kunde, Konto und Veranstalter) und der Prüfsumme des PDFs.
 - **Zahlungen** (`payments/`): `invoiceId`, `date`, `amount`, `accountId`, `note`. Eine Zahlung ändert sich nicht; eine falsche wird als gelöscht markiert.
 - **Mahnungen** (`dunnings/`): `invoiceId`, `level`, `date`, `open`, `interest`, `flatFee`, `fee`, `payBy`. Eine Mahnung ändert sich nicht.
 - **Entscheidungen zu Angeboten** (`quoteStatus/`): `quoteId`, `decision` (`accepted` oder `declined`), `date`.
@@ -50,6 +50,12 @@ Die wichtigsten Felder:
 - **Belege**: Ein Beleg in `expenses/` ist entweder `{ "kind": "file", "year", "name", "type", "size", "sha256" }` für eine Datei in `belege/<year>/<name>`, oder `{ "kind": "link", "url" }` für einen Link (nur http oder https). Eine Datei ist `application/pdf`, `image/png` oder `image/jpeg`.
 - **Protokoll** (`audit/`): eine Zeile je Vorgang mit `at` (Zeitpunkt), `action` (zum Beispiel `issue`, `cancel`, `recordPayment`, `dunning`, `send`, `attachReceipt`, `bookPayout`), dem Dokument oder der Ausgabe und dem Gerät, auf dem der Vorgang geschah.
 - **Nummern** (`numbering/`): der höchste Zähler je Schlüssel, und die letzten Reservierungen.
+
+## Die tägliche Sicherung
+
+Einmal am Tag schreibt kontor alle Datensätze nach `backups/<JJJJ-MM-TT>.jsonl.gz`, sobald die Seite nach dem Öffnen nichts mehr zu tun hat. Die Datei ist mit gzip gepackt; jedes Archivprogramm entpackt sie. Darin steht je Zeile ein JSON-Objekt: zuerst `{ "kind": "backup", "schemaVersion", "createdAt" }`, dann `{ "kind": "company", "record": … }` und je Datensatz eine Zeile `{ "kind": …, "record": … }` mit `contact`, `item`, `document`, `payment`, `dunning`, `quoteStatus`, `expense` oder `payout`. `record` ist der Datensatz wie in seiner Datei, ausgestellte Dokumente vollständig mit ihrer Kopie der Stammdaten.
+
+kontor behält die neuesten 14 Sicherungen, solange sie zusammen höchstens 500 MB groß sind; die neueste bleibt immer. Ältere Sicherungen im Format `backups/<JJJJ-MM-TT>.json` (eine eingerückte JSON-Datei mit allen Datensätzen) zählen mit und werden ebenso entfernt. Kann die Sicherung nicht geschrieben werden, sagt die Seitenleiste das und bietet einen neuen Versuch an.
 
 ## Zahlen, Daten, Kennungen
 
@@ -72,7 +78,7 @@ Im ZIP-Export liegt jede Liste im Ordner `listen/` als CSV-Datei: Kontakte, Arti
 
 ## Das Archiv
 
-Der ZIP-Export enthält den Firmenordner so, wie er ist, auf oberster Ebene, dazu `listen/` mit den CSV-Dateien und eine Datei `LIESMICH.txt` mit einer kurzen Beschreibung. Jede Datei des Ordners steht unverändert im Archiv, außer einer Datei, deren Name Zeichen enthält, die manche Programme beim Entpacken als Pfad lesen (`\`, `:`, `..`, Steuerzeichen, Leerzeichen am Anfang oder Ende): Sie fehlt im Archiv, und `LIESMICH.txt` nennt sie. Ein Ordner mit mehr als 65.000 Dateien oder 2 GB wird nicht exportiert; er lässt sich direkt kopieren.
+Der ZIP-Export enthält den Firmenordner so, wie er ist, auf oberster Ebene, dazu `listen/` mit den CSV-Dateien und eine Datei `LIESMICH.txt` mit einer kurzen Beschreibung. Jede Datei des Ordners steht unverändert im Archiv, außer einer Datei, deren Name Zeichen enthält, die manche Programme beim Entpacken als Pfad lesen (`\`, `:`, `..`, Steuerzeichen, Leerzeichen am Anfang oder Ende): Sie fehlt im Archiv, und `LIESMICH.txt` nennt sie. kontor fragt, wo die ZIP-Datei gespeichert werden soll, und schreibt sie direkt dorthin, auch für große Ordner: Mit mehr als 65.534 Dateien oder über 4 GB ist sie eine ZIP64-Datei (geprüft mit dem Archivprogramm von macOS, `unzip` und Python). PDFs und Bilder stehen ungepackt im Archiv, weil sie schon gepackt sind, ebenso sehr kleine Dateien. Kann der Browser die Datei nicht direkt schreiben, kommt das Archiv als Download; dann wird ein Ordner über 2 GB nicht exportiert, er lässt sich direkt kopieren.
 
 ## Was dieses Dokument nicht ist
 

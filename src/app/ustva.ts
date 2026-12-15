@@ -3,7 +3,7 @@
 // Invoices count with the VAT status they were issued with (their snapshot), so that a later change of the company does
 // not change the return of an earlier period.
 
-import { encodeCsv, num } from '../data/export/csv';
+import { encodeCsv, num, type Cell } from '../data/export/csv';
 import type { DocumentId } from '../data/ids';
 import type { CompanyFile, ContactFile, DocumentFile, ExpenseFile, PaymentFile, PayoutFile } from '../data/types';
 import type { VatScheme } from '../domain/company';
@@ -218,7 +218,9 @@ export function ustvaTable(result: UstvaResult): Table {
     header: [t('ustva.csv.kz'), t('ustva.csv.description'), t('ustva.csv.baseForm'), t('ustva.csv.baseExact'), t('ustva.csv.tax')],
     rows: result.fields
       .filter((f) => f.shown)
-      .map((f) => [f.taxKz ? `${f.kz} / ${f.taxKz}` : f.kz, ustvaFieldText(f.id), f.base === null ? '' : num(ustvaCopyValue('base', f.base)), f.base === null ? '' : amount(f.base), f.tax === null ? '' : amount(f.tax)]),
+      .map((f): Cell[] => [f.taxKz ? `${f.kz} / ${f.taxKz}` : f.kz, ustvaFieldText(f.id), f.base === null ? '' : num(ustvaCopyValue('base', f.base)), f.base === null ? '' : amount(f.base), f.tax === null ? '' : amount(f.tax)])
+      // the last line says what the file is (#34, #35)
+      .concat([['', t('fillingAid.label'), '', '', '']]),
   };
 }
 

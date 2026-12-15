@@ -176,6 +176,11 @@ export interface IssuedInfo {
   issuedAt: string;
   snapshot: IssueSnapshot;
   pdf: { file: string; sha256: string };
+  /**
+   * The SHA-256 of the record as written on issue (data/integrity.ts, ADR 0009), checked whenever the folder is read;
+   * null for a document issued before the record had a hash
+   */
+  recordSha256: string | null;
 }
 
 /**

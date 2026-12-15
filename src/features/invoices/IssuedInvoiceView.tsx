@@ -11,6 +11,7 @@ import { fmt, t } from '../../i18n';
 import { accountDetail, accountName, cancelFailureText } from '../../lib/labels';
 import { showToast, useApp } from '../../store/appStore';
 import { formatDate } from '../documents/common';
+import { IntegrityMark } from '../documents/IntegrityMark';
 import { Fact, IssuedLines } from '../documents/IssuedParts';
 import { PdfButton } from '../documents/PdfButton';
 import { LogoProblemNote } from '../company/LogoProblemNote';
@@ -87,6 +88,7 @@ export function IssuedInvoiceView({ invoice, onDone, onOpen, onCopy }: Props) {
         )}
       </header>
       <div className="form">
+        <IntegrityMark documentId={invoice.id} />
         <section className="card" aria-labelledby="issued-facts">
           <h2 id="issued-facts">{t('invoices.sectionInvoice')}</h2>
           <dl className="facts">

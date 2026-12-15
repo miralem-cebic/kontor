@@ -10,6 +10,7 @@ import { formatCents, type Cents } from '../../domain/money';
 import { tabIndexForKey } from '../../lib/tabs';
 import { useApp } from '../../store/appStore';
 import { formatDate } from '../documents/common';
+import { IntegrityNotice } from '../shell/IntegrityNotice';
 import { LoadIssuesNotice } from '../shell/LoadIssuesNotice';
 
 // Reports (Auswertungen, F11): the income per customer, the expenses per category, the open items and the year against
@@ -86,6 +87,7 @@ export function ReportsView() {
       </header>
 
       <LoadIssuesNotice />
+      <IntegrityNotice />
       <GlobalSearch />
 
       <div className="list-tools report-tools">

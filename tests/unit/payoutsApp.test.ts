@@ -67,7 +67,7 @@ describe('bookPayout', () => {
     const [file] = await onDisk();
     expect(file?.id).toBe(r.id);
     expect(await auditLines('2026-11')).toEqual([
-      { at: '2026-11-03T10:00:00.000Z', action: 'bookPayout', payout: { id: r.id, date: '2026-11-03', amount: 123_456, payerId, taxTreatment: 'euB2bNotTaxable' }, device: 'device-1' },
+      { at: '2026-11-03T10:00:00.000Z', action: 'bookPayout', payout: { id: r.id, date: '2026-11-03', amount: 123_456, payerId, taxTreatment: 'euB2bNotTaxable' }, device: 'device-1', prev: null },
     ]);
   });
 

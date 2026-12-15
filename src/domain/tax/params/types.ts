@@ -31,6 +31,32 @@ export interface VatReturnFields {
   inputTaxReverseCharge: string;
 }
 
+/** A line of the Anlage EÜR: its row and its Kennzahl, as printed on the form */
+export interface EurFormLine {
+  zeile: number;
+  kz: string;
+}
+
+/** The lines of the Anlage EÜR that kontor fills (#34) */
+export interface EurLines {
+  /** Income of a small business (§ 19 Abs. 1 UStG), the whole amount received */
+  smallBusinessIncome: EurFormLine;
+  /** Of it: turnover not taxable in Germany */
+  smallBusinessNotTaxable: EurFormLine;
+  /** Income with German VAT, net */
+  taxableIncome: EurFormLine;
+  /** Income that is tax-free, not taxable in Germany, at 0 % or for which the recipient owes the tax (§ 13b UStG) */
+  taxFreeIncome: EurFormLine;
+  /** The VAT received with the income */
+  vatReceived: EurFormLine;
+  /** VAT refunded by the tax office */
+  vatRefunded: EurFormLine;
+  /** Input tax paid that is deductible under § 15 UStG */
+  inputTaxPaid: EurFormLine;
+  /** VAT paid to the tax office */
+  vatPaid: EurFormLine;
+}
+
 export interface TaxYearParams {
   year: number;
   /** The turnover limits of the small business scheme (§ 19 Abs. 1 UStG), net turnover in cents */
@@ -57,6 +83,17 @@ export interface TaxYearParams {
     dueDay: number;
     /** Supplies of goods above this sum of bases in a quarter, or in one of the four before, have to be reported monthly (§ 18a Abs. 1 Satz 2 UStG) */
     monthlySupplyLimit: Cents;
+  };
+  /** The Anlage EÜR (cash-basis accounting, § 4 Abs. 3 EStG) */
+  eur: {
+    /** The year of the official form the lines were checked against */
+    formYear: number;
+    lines: EurLines;
+    /**
+     * The days after the turn of the year in which a payment to or from the tax office that falls due then still counts in
+     * the year it belongs to (§ 11 Abs. 1 Satz 2 and Abs. 2 Satz 2 EStG, "kurze Zeit")
+     */
+    shortPeriodDays: number;
   };
   tradeTax: {
     /** Lowest multiplier (Hebesatz) of the trade tax, in percent; a municipality may not set less (§ 16 Abs. 4 Satz 2 GewStG) */

@@ -109,16 +109,23 @@ export function counterOnlyProblem(pattern: string): PatternProblem | null {
   return /\{(YYYY|YY|MM)\}/.test(pattern) ? 'dateToken' : null;
 }
 
-/** The counter of a number of the pattern, or null when the number is not of this pattern */
-export function counterOf(pattern: string, number: string): number | null {
+/** Reads the counter of a number of the pattern (null for a number of another pattern); null for a pattern that cannot number contacts or items */
+function counterReader(pattern: string): ((number: string) => number | null) | null {
   if (counterOnlyProblem(pattern) !== null) return null;
   const tokens = tokenize(pattern);
   if (typeof tokens === 'string') return null;
   // the text of a pattern holds only letters, digits, "_" and "-", so it needs no escaping in a regular expression
   const source = tokens.map((t) => (t.kind === 'text' ? t.text : t.kind === 'counter' ? '(\\d+)' : '')).join('');
-  const match = new RegExp(`^${source}$`).exec(number);
-  const counter = match?.[1];
-  return counter === undefined ? null : Number(counter);
+  const re = new RegExp(`^${source}$`);
+  return (number) => {
+    const counter = re.exec(number)?.[1];
+    return counter === undefined ? null : Number(counter);
+  };
+}
+
+/** The counter of a number of the pattern, or null when the number is not of this pattern */
+export function counterOf(pattern: string, number: string): number | null {
+  return counterReader(pattern)?.(number) ?? null;
 }
 
 /**
@@ -127,7 +134,35 @@ export function counterOf(pattern: string, number: string): number | null {
  * twice. Null when the pattern cannot number contacts or items.
  */
 export function nextFreeNumber(pattern: string, existing: readonly string[]): string | null {
-  if (counterOnlyProblem(pattern) !== null) return null;
-  const counters = existing.map((n) => counterOf(pattern, n)).filter((c): c is number => c !== null);
-  return formatNumber(pattern, { year: 0, month: 1, counter: nextCounter(counters) });
+  return numberPool(pattern, existing).next();
+}
+
+/** The numbers taken so far and the next free one of a pattern, for numbering many rows (`numberPool`) */
+export interface NumberPool {
+  isTaken(number: string): boolean;
+  /** Counts the number as taken; a number of the pattern moves the next free one on */
+  take(number: string): void;
+  /** The next free number of the pattern, as `nextFreeNumber`; null without a pattern that can number */
+  next(): string | null;
+}
+
+/**
+ * The taken numbers as a set and the highest counter of the pattern, kept up to date as numbers are taken, so that
+ * numbering n rows against m numbers costs n + m steps instead of n × (n + m) (#91).
+ */
+export function numberPool(pattern: string | null, existing: Iterable<string>): NumberPool {
+  const taken = new Set<string>();
+  const read = pattern === null ? null : counterReader(pattern);
+  let highest = 0;
+  const take = (number: string) => {
+    taken.add(number);
+    const counter = read?.(number) ?? null;
+    if (counter !== null && counter > highest) highest = counter;
+  };
+  for (const number of existing) take(number);
+  return {
+    isTaken: (number) => taken.has(number),
+    take,
+    next: () => (pattern === null || read === null ? null : formatNumber(pattern, { year: 0, month: 1, counter: highest + 1 })),
+  };
 }

@@ -3,10 +3,11 @@ import { InvalidFileError, migrate } from '../migrations';
 import { classifyError, ConflictError, type Asset, type BackupInfo, type FolderFile, type LoadIssue, type Repository, type StorageError } from '../repository';
 import { err, ok, type Result } from '../result';
 import { SCHEMA_VERSION } from '../schema';
-import type { AuditEntry, BackupFile, BackupSnapshot, CompanyFile, ContactFile, DocumentFile, DunningFile, ExpenseFile, ItemFile, NumberingFile, NumberRange, PaymentFile, PayoutFile, QuoteStatusFile } from '../types';
+import type { AuditEntry, BackupSnapshot, CompanyFile, ContactFile, DocumentFile, DunningFile, ExpenseFile, ItemFile, NumberingFile, NumberRange, PaymentFile, PayoutFile, QuoteStatusFile } from '../types';
+import { BACKUP_EXTENSION, backupStream } from '../backup';
 import { isSafeFileName, UnsafeFileNameError } from './fileNames';
 import { isReceiptYear } from '../../domain/receipt';
-import { writeFile, writeJson } from './jsonFile';
+import { writeFile, writeJson, writeStream } from './jsonFile';
 
 // Folder structure (see DEVELOPMENT.md for the planned rest):
 //   company.json
@@ -23,7 +24,7 @@ import { writeFile, writeJson } from './jsonFile';
 //   numbering/<range>.json     the counters and reservations of a number range
 //   audit/<YYYY-MM>.jsonl      what happened to documents, one JSON line each, only appended
 //   assets/<file>              logo files, named after their hash, never overwritten
-//   backups/<YYYY-MM-DD>.json  daily copy of company.json and the contacts
+//   backups/<YYYY-MM-DD>.jsonl.gz  daily backup of every record, one JSON line each, gzipped (earlier versions: .json)
 //   .kontor/emergency-copy.key the secret that signs the emergency copy in the browser (hidden, not in the exit archive)
 
 export const FILES = { company: 'company.json' } as const;
@@ -42,6 +43,8 @@ const toHex = (bytes: Uint8Array) => [...bytes].map((b) => b.toString(16).padSta
 const fromHex = (hex: string) => Uint8Array.from(hex.match(/../g) ?? [], (h) => parseInt(h, 16));
 
 const BACKUP_NAME = /^[A-Za-z0-9_-]{1,64}$/;
+/** A backup file: its name, then `.jsonl.gz`, or `.json` for the backups of earlier versions (#93) */
+const BACKUP_FILE = /^([A-Za-z0-9_-]{1,64})(?:\.jsonl\.gz|\.json)$/;
 /** A record file (contact, item) is named after its ID; other names (conflict copies of sync clients) are not read */
 const RECORD_FILE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.json$/;
 const isNotFound = (e: unknown) => e instanceof DOMException && e.name === 'NotFoundError';
@@ -119,11 +122,25 @@ const sameBytes = (a: Uint8Array, b: Uint8Array): boolean => a.length === b.leng
 /** What identifies the state of a file: a change of the time in either direction or of the size is a change */
 const stampOf = (file: File): string => `${file.lastModified}:${file.size}`;
 
+/** Told after each record file that was read (or could not be): how many so far, and how many were listed so far */
+export type ReadListener = (read: number, total: number) => void;
+
 export class FsRepository implements Repository {
   /** Path → stamp (lastModified and size) at the last read or write, to notice changes made by someone else */
   readonly known = new Map<string, string>();
+  /** The record files read while a listener watches (#87); the collections list their files as they start, so the total grows */
+  private reads: { read: number; total: number; listener: ReadListener } | null = null;
 
   constructor(private readonly root: FileSystemDirectoryHandle) {}
+
+  /** Tells the listener how far the loading of the collections got, until the returned function is called (#87) */
+  watchReads(listener: ReadListener): () => void {
+    const reads = { read: 0, total: 0, listener };
+    this.reads = reads;
+    return () => {
+      if (this.reads === reads) this.reads = null;
+    };
+  }
 
   private async stampAt(dir: FileSystemDirectoryHandle, name: string): Promise<string> {
     return stampOf(await (await dir.getFileHandle(name)).getFile());
@@ -347,6 +364,11 @@ export class FsRepository implements Repository {
     const entries: [string, FileSystemFileHandle][] = [];
     for await (const [name, h] of dir.entries()) if (h.kind === 'file' && RECORD_FILE.test(name)) entries.push([name, h as FileSystemFileHandle]);
     entries.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    const reads = this.reads;
+    if (reads) {
+      reads.total += entries.length;
+      reads.listener(reads.read, reads.total);
+    }
     const results = await mapPool(entries, READ_CONCURRENCY, async ([name, handle]): Promise<{ record: T } | { issue: LoadIssue }> => {
       const path = `${dirName}/${name}`;
       try {
@@ -357,6 +379,8 @@ export class FsRepository implements Repository {
         return { record };
       } catch (e) {
         return { issue: { file: path, message: e instanceof Error ? e.message : String(e) } };
+      } finally {
+        if (reads && this.reads === reads) reads.listener(++reads.read, reads.total);
       }
     });
     const records: T[] = [];
@@ -470,22 +494,27 @@ export class FsRepository implements Repository {
     });
   }
 
-  /** Every file of the folder with its path and size, in path order; read on demand. Hidden files and the helper files of sync clients are left out. */
+  /**
+   * Every file of the folder with its path and size, in path order; read on demand. Hidden files and the helper files of
+   * sync clients are left out. The directories are listed first, then the files are opened in a pool, as when the
+   * collections load (#87, #92).
+   */
   listFolder() {
     return attempt(async () => {
-      const files: FolderFile[] = [];
+      const handles: [string, FileSystemFileHandle][] = [];
       const walk = async (dir: FileSystemDirectoryHandle, prefix: string): Promise<void> => {
         for await (const [name, h] of dir.entries()) {
           if (isHelperFile(name)) continue;
           const path = prefix === '' ? name : `${prefix}/${name}`;
           if (h.kind === 'directory') await walk(h as FileSystemDirectoryHandle, path);
-          else {
-            const file = await (h as FileSystemFileHandle).getFile();
-            files.push({ path, size: file.size, read: async () => new Uint8Array(await file.arrayBuffer()) });
-          }
+          else handles.push([path, h as FileSystemFileHandle]);
         }
       };
       await walk(this.root, '');
+      const files = await mapPool(handles, READ_CONCURRENCY, async ([path, handle]): Promise<FolderFile> => {
+        const file = await handle.getFile();
+        return { path, size: file.size, read: async () => new Uint8Array(await file.arrayBuffer()) };
+      });
       return files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
     });
   }
@@ -505,8 +534,7 @@ export class FsRepository implements Repository {
     return attempt(async () => {
       if (!BACKUP_NAME.test(name)) throw new UnsafeFileNameError(name);
       const dir = await this.root.getDirectoryHandle(DIRS.backups, { create: true });
-      const backup: BackupFile = { schemaVersion: SCHEMA_VERSION, createdAt: new Date().toISOString(), ...snapshot };
-      await writeJson(dir, `${name}.json`, backup);
+      await writeStream(dir, `${name}${BACKUP_EXTENSION}`, backupStream(snapshot, new Date().toISOString()));
     });
   }
 
@@ -514,17 +542,19 @@ export class FsRepository implements Repository {
     return attempt(async () => {
       const files = await listFiles(await this.root.getDirectoryHandle(DIRS.backups, { create: true }));
       return [...files]
-        .filter(([n]) => n.endsWith('.json') && BACKUP_NAME.test(n.slice(0, -5)))
-        .map(([n, f]): BackupInfo => ({ name: n.slice(0, -5), lastModified: f.lastModified, size: f.size }))
-        .sort((a, b) => b.name.localeCompare(a.name));
+        .flatMap(([file, f]): BackupInfo[] => {
+          const name = BACKUP_FILE.exec(file)?.[1];
+          return name === undefined ? [] : [{ name, file, lastModified: f.lastModified, size: f.size }];
+        })
+        .sort((a, b) => b.name.localeCompare(a.name) || b.file.localeCompare(a.file));
     });
   }
 
-  removeBackup(name: string) {
+  removeBackup(file: string) {
     return attempt(async () => {
-      if (!BACKUP_NAME.test(name)) throw new UnsafeFileNameError(name);
+      if (!BACKUP_FILE.test(file)) throw new UnsafeFileNameError(file);
       const dir = await this.root.getDirectoryHandle(DIRS.backups, { create: true });
-      await dir.removeEntry(`${name}.json`).catch((e: unknown) => {
+      await dir.removeEntry(file).catch((e: unknown) => {
         if (!isNotFound(e)) throw e;
       });
     });

@@ -15,6 +15,16 @@ let repo: FsRepository;
 let company: CompanyFile;
 
 const text = async (dir: MemDir, name: string) => (await (await dir.getFileHandle(name)).getFile()).text();
+/** The lines of backups/<name>.jsonl.gz, unpacked and parsed (#93) */
+const backupLines = async (name: string): Promise<{ kind: string; schemaVersion?: number; record?: unknown }[]> => {
+  const file = await (await (await root.getDirectoryHandle('backups')).getFileHandle(`${name}.jsonl.gz`)).getFile();
+  const unpacked = await new Response(file.stream().pipeThrough(new DecompressionStream('gzip'))).text();
+  return unpacked
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => JSON.parse(line));
+};
+const noRecords = { contacts: [], items: [], documents: [], payments: [], dunnings: [], quoteStatuses: [], expenses: [], payouts: [] };
 const edit = (c: CompanyFile, patch: Partial<CompanyFile>, fields: (keyof CompanyFile['fieldUpdatedAt'])[]): CompanyFile => {
   const at = nowIso();
   return { ...c, ...patch, fieldUpdatedAt: { ...c.fieldUpdatedAt, ...Object.fromEntries(fields.map((f) => [f, at])) } };
@@ -117,10 +127,11 @@ describe('FsRepository', () => {
     must(await repo.writeBackup('2026-10-20', { company, contacts: [], items: [], documents: [], payments: [], dunnings: [], quoteStatuses: [], expenses: [], payouts: [] }));
     must(await repo.writeBackup('2026-10-21', { company, contacts: [], items: [], documents: [], payments: [], dunnings: [], quoteStatuses: [], expenses: [], payouts: [] }));
     expect(must(await repo.listBackups()).map((b) => b.name)).toEqual(['2026-10-21', '2026-10-20']);
-    const backups = await root.getDirectoryHandle('backups');
-    const backup = JSON.parse(await text(backups, '2026-10-21.json'));
-    expect(backup).toMatchObject({ schemaVersion: SCHEMA_VERSION, company: { id: company.id } });
-    must(await repo.removeBackup('2026-10-20'));
+    const [header, first] = await backupLines('2026-10-21');
+    expect(header).toMatchObject({ kind: 'backup', schemaVersion: SCHEMA_VERSION });
+    expect(first).toMatchObject({ kind: 'company', record: { id: company.id } });
+    expect((await repo.removeBackup('../company.json')).ok).toBe(false);
+    must(await repo.removeBackup('2026-10-20.jsonl.gz'));
     expect(must(await repo.listBackups()).map((b) => b.name)).toEqual(['2026-10-21']);
     expect((await repo.writeBackup('../x', { company, contacts: [], items: [], documents: [], payments: [], dunnings: [], quoteStatuses: [], expenses: [], payouts: [] })).ok).toBe(false);
   });
@@ -217,6 +228,27 @@ describe('reading many records (#87)', () => {
     const { contacts, issues } = must(await new FsRepository(root.asHandle()).loadContacts());
     expect(contacts.map((c) => c.id)).toEqual(ids);
     expect(issues.map((i) => i.file)).toEqual(['contacts/00000000-0000-4000-8000-000000000000.json', 'contacts/ffffffff-ffff-4fff-8fff-ffffffffffff.json']);
+  });
+
+  it('reports the files read and the files listed while the collections load, broken files included', async () => {
+    for (let i = 0; i < 30; i++) must(await repo.saveContact(makeContact(sampleContact({ name: `C${i}`, customerNumber: `K-${i}` }))));
+    for (let i = 0; i < 20; i++) must(await repo.saveItem(makeItem(sampleItem({ name: `I${i}`, number: `A-${i}` }))));
+    const contacts = await root.getDirectoryHandle('contacts');
+    ((await contacts.getFileHandle('00000000-0000-4000-8000-000000000000.json', { create: true })) as MemFile).content = new Blob(['{']);
+    const reader = new FsRepository(root.asHandle());
+    const seen: { read: number; total: number }[] = [];
+    const stop = reader.watchReads((read, total) => seen.push({ read, total }));
+    await Promise.all([reader.loadContacts(), reader.loadItems()]);
+    stop();
+    expect(seen.at(-1)).toEqual({ read: 51, total: 51 });
+    for (const [i, p] of seen.entries()) {
+      expect(p.read).toBeLessThanOrEqual(p.total);
+      if (i > 0) expect(p.read).toBeGreaterThanOrEqual(seen[i - 1]!.read);
+    }
+    // once stopped, a later load reports nothing
+    const before = seen.length;
+    await reader.loadContacts();
+    expect(seen).toHaveLength(before);
   });
 });
 
@@ -492,9 +524,8 @@ describe('payments in the folder', () => {
 
   it('the daily backup holds the payments as well', async () => {
     const p = payment();
-    must(await repo.writeBackup('2026-10-31', { company, contacts: [], items: [], documents: [], payments: [p] }));
-    const backup = JSON.parse(await text(await root.getDirectoryHandle('backups'), '2026-10-31.json'));
-    expect(backup.payments).toEqual([JSON.parse(JSON.stringify(p))]);
+    must(await repo.writeBackup('2026-10-31', { company, ...noRecords, payments: [p] }));
+    expect((await backupLines('2026-10-31')).filter((l) => l.kind === 'payment').map((l) => l.record)).toEqual([JSON.parse(JSON.stringify(p))]);
   });
 });
 
@@ -516,9 +547,8 @@ describe('dunnings in the folder', () => {
 
   it('the daily backup holds the dunnings as well', async () => {
     const a = dunning();
-    must(await repo.writeBackup('2026-10-31', { company, contacts: [], items: [], documents: [], payments: [], dunnings: [a] }));
-    const backup = JSON.parse(await text(await root.getDirectoryHandle('backups'), '2026-10-31.json'));
-    expect(backup.dunnings).toEqual([JSON.parse(JSON.stringify(a))]);
+    must(await repo.writeBackup('2026-10-31', { company, ...noRecords, dunnings: [a] }));
+    expect((await backupLines('2026-10-31')).filter((l) => l.kind === 'dunning').map((l) => l.record)).toEqual([JSON.parse(JSON.stringify(a))]);
   });
 });
 

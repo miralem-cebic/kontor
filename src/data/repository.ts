@@ -5,11 +5,14 @@ import type { AuditEntry, BackupSnapshot, CompanyFile, ContactFile, DocumentFile
 export interface FolderFile {
   path: string;
   size: number;
-  read: () => Promise<Uint8Array>;
+  read: () => Promise<Uint8Array<ArrayBuffer>>;
 }
 
 export interface BackupInfo {
+  /** The day (or other name) of the backup, without the ending */
   name: string;
+  /** The file name: `<name>.jsonl.gz`, or `<name>.json` for a backup of an earlier version (#93) */
+  file: string;
   lastModified: number;
   size: number;
 }
@@ -110,10 +113,12 @@ export interface Repository {
   readIssuedFile(range: NumberRange, name: string): Promise<Result<Uint8Array, StorageError>>;
   /** Adds a line to audit/<YYYY-MM>.jsonl */
   appendAudit(month: string, entry: AuditEntry): Promise<Result<void, StorageError>>;
+  /** Writes backups/<name>.jsonl.gz: one compact JSON line per record, gzipped, written as it is made (#93) */
   writeBackup(name: string, snapshot: BackupSnapshot): Promise<Result<void, StorageError>>;
+  /** The backups, newest name first, in both formats */
   listBackups(): Promise<Result<BackupInfo[], StorageError>>;
-  /** Physical removal: only maintenance.ts calls it, for backups beyond the retention */
-  removeBackup(name: string): Promise<Result<void, StorageError>>;
+  /** Physical removal of a backup file (`BackupInfo.file`): only maintenance.ts calls it, for backups beyond the retention */
+  removeBackup(file: string): Promise<Result<void, StorageError>>;
   /**
    * The secret of this folder that signs the emergency copy in the browser (32 bytes, `.kontor/emergency-copy.key`),
    * made on first use. Other pages under file:// share the browser's storage, but not the folder (#69).

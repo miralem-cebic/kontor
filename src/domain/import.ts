@@ -9,7 +9,7 @@ import { DEFAULT_COUNTRY, type FieldProblem } from './check';
 import type { BasisPoints, MoneyLocale } from './money';
 import { DEFAULT_UNIT, UNITS, type UnitCode } from './units';
 import { isVatRate, STANDARD_RATE } from './vat';
-import { nextFreeNumber } from './numbering';
+import { numberPool } from './numbering';
 
 export type ImportKind = 'contacts' | 'items';
 
@@ -187,24 +187,24 @@ function valuesOf<F extends ImportField>(row: readonly string[], mapping: Mappin
  * next. `takenNumbers` are the numbers of the contacts that exist; the numbers of the rows before count as taken too.
  */
 export function planContactRows(rows: readonly (readonly string[])[], mapping: Mapping, pattern: string | null, takenNumbers: readonly string[]): PlannedRow<ContactProfile>[] {
-  const taken = [...takenNumbers];
+  const numbers = numberPool(pattern, takenNumbers);
   return rows.map((row, i) => {
     const values = valuesOf(row, mapping, CONTACT_IMPORT_FIELDS);
-    if (values.customerNumber.trim() === '' && pattern !== null) values.customerNumber = nextFreeNumber(pattern, taken) ?? '';
-    const outcome = readContactRow(values, (n) => taken.includes(n));
-    if (outcome.ok && outcome.value.customerNumber !== '') taken.push(outcome.value.customerNumber);
+    if (values.customerNumber.trim() === '' && pattern !== null) values.customerNumber = numbers.next() ?? '';
+    const outcome = readContactRow(values, numbers.isTaken);
+    if (outcome.ok && outcome.value.customerNumber !== '') numbers.take(outcome.value.customerNumber);
     return { line: i + 2, name: values.name, outcome };
   });
 }
 
 /** The items of the rows, checked; the numbers and the prices as for contacts, with the decimal style of the file */
 export function planItemRows(rows: readonly (readonly string[])[], mapping: Mapping, pattern: string | null, takenNumbers: readonly string[], locale: MoneyLocale, labelOf: (code: UnitCode) => string): PlannedRow<ItemProfile>[] {
-  const taken = [...takenNumbers];
+  const numbers = numberPool(pattern, takenNumbers);
   return rows.map((row, i) => {
     const values = valuesOf(row, mapping, ITEM_IMPORT_FIELDS);
-    if (values.number.trim() === '' && pattern !== null) values.number = nextFreeNumber(pattern, taken) ?? '';
-    const outcome = readItemRow(values, locale, labelOf, (n) => taken.includes(n));
-    if (outcome.ok && outcome.value.number !== '') taken.push(outcome.value.number);
+    if (values.number.trim() === '' && pattern !== null) values.number = numbers.next() ?? '';
+    const outcome = readItemRow(values, locale, labelOf, numbers.isTaken);
+    if (outcome.ok && outcome.value.number !== '') numbers.take(outcome.value.number);
     return { line: i + 2, name: values.name, outcome };
   });
 }

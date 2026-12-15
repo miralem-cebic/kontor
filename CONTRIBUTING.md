@@ -68,7 +68,7 @@ npm ci
 npm run verify
 ```
 
-`npm run verify` runs the Markdown lint, ESLint (without warnings), the unit tests, the production build (with the type check) and the `file://` build check. A change is done when it is green. CI additionally runs the browser tests (`npm run test:e2e`, or `npm run verify:full` to run both; needs an installed Chrome), `npm audit` for the production dependencies, the check of the pull request title, the `docker` job (builds the container image and smoke tests it with `scripts/docker-smoke.sh`) and the `conformance` job against `baseline.json`. If `conformance` fails on a rule, fix it or add a waiver with a reason and an expiry date, see [DEVELOPMENT.md](DEVELOPMENT.md#conformance-engineering-baseline).
+`npm run verify` runs the Markdown lint, ESLint (without warnings), the unit tests, the production build (with the type check) and the `file://` build check. A change is done when it is green. CI additionally runs the browser tests (`npm run test:e2e`, or `npm run verify:full` to run both; needs an installed Chrome), `npm audit` for the production dependencies, the check of the pull request title, the `docker` job (builds the container image and smoke tests it with `scripts/docker-smoke.sh`) and the `conformance` job against `baseline.json`. If `conformance` fails on a rule, fix the cause; there are no waivers, see [DEVELOPMENT.md](DEVELOPMENT.md#conformance-engineering-baseline).
 
 - Keep changes small and focused. Avoid unrelated refactoring in the same pull request.
 - Match the style of the surrounding code and existing naming conventions.
@@ -121,7 +121,7 @@ Releases are created by maintainers. A release is published when a version tag i
 The [release workflow](.github/workflows/release.yml) then:
 
 - refuses to release tags that do not point to a commit on `main`,
-- builds the package and its SHA-256 checksum,
+- builds the package, its SHA-256 checksum and a CycloneDX SBOM of the production dependencies,
 - publishes a GitHub release with the changelog section and the generated release notes.
 
 Tags containing a hyphen (for example `v1.2.0-rc.1`) are published as pre-releases.

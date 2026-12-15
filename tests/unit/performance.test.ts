@@ -1,13 +1,14 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { accountInputs } from '../../src/app/customerAccount';
 import { invoicesTable } from '../../src/app/csvExport';
+import { filterCounts, invoiceRows, rowMatches } from '../../src/app/invoiceList';
 import { buildOverview, companyTurnoverEntries } from '../../src/app/overview';
 import { buildReports } from '../../src/app/reports';
 import { buildUstva } from '../../src/app/ustva';
 import { buildZm } from '../../src/app/zm';
 import { makeContact, makeExpense, makeInvoice, makePayment, makePayout } from '../../src/data/schema';
 import { brandId, newDocumentId, type ContactId, type DocumentId, type PaymentId, type PayoutId } from '../../src/data/ids';
-import type { ContactFile, DocumentFile, ExpenseFile, InvoiceFile, PaymentFile, PayoutFile } from '../../src/data/types';
+import { isInvoice, type ContactFile, type DocumentFile, type ExpenseFile, type InvoiceFile, type PaymentFile, type PayoutFile } from '../../src/data/types';
 import { cents } from '../../src/domain/money';
 import { customerAccount } from '../../src/domain/customerAccount';
 import { usePrefs } from '../../src/store/prefs';
@@ -114,6 +115,16 @@ describe(`computations on ${INVOICES} invoices with payments stay far from quadr
 
   it('the turnover entries of the small business scheme (payment based)', () => {
     expect(timed('companyTurnoverEntries', () => companyTurnoverEntries(company, data.documents, data.payments))).toBeLessThan(BUDGET_MS);
+  }, 120_000);
+
+  it('the invoice list: its rows, the counts of the status filters and a search (#89)', () => {
+    const invoices = [...data.documents.values()].filter(isInvoice);
+    const ms = timed('invoiceRows + filterCounts + search', () => {
+      const rows = invoiceRows(invoices, data.contacts, data.payments, false, '2026-11-07');
+      filterCounts(rows);
+      filterCounts(rows.filter((r) => rowMatches(r, 're-19')));
+    });
+    expect(ms).toBeLessThan(BUDGET_MS);
   }, 120_000);
 
   it('invoicesTable (CSV / XLSX export)', () => {

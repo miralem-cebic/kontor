@@ -1,7 +1,7 @@
 import { openCompany, reconnect, startSetup, useSession } from '../../app/session';
 import { Icon } from '../../components/Icon';
 import { LanguageSelect } from '../../components/LanguageSelect';
-import { t } from '../../i18n';
+import { currentLang, t } from '../../i18n';
 import { errorText } from '../../lib/labels';
 
 /** Screens before a company is open: loading, unsupported browser, permission needed, open in another window, opening failed. */
@@ -22,6 +22,12 @@ export function StartScreen() {
           <p className="onb-text" role="status">
             {t('common.loading')}
           </p>
+        )}
+        {s.phase === 'loading' && s.progress && s.progress.total > 0 && (
+          <div className="onb-progress">
+            <progress max={s.progress.total} value={s.progress.read} aria-label={t('common.loading')} />
+            <p className="onb-text small">{t('start.filesRead', { read: s.progress.read.toLocaleString(currentLang()), total: s.progress.total.toLocaleString(currentLang()) })}</p>
+          </div>
         )}
         {s.phase === 'unsupported' && (
           <>

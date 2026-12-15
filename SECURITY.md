@@ -48,6 +48,16 @@ What protects the data:
 
 What it does not protect: the content of the emergency copy can be **read** by such a page while it exists (it is not encrypted, because it is also written while the page unloads, where encryption with Web Crypto cannot finish). Whether such a page can also use the stored folder handles depends on how Chrome scopes the folder permission for `file://`; this has not been verified. Use kontor in a browser profile in which you do not open HTML files from unknown sources.
 
+## Issued documents and the audit log
+
+kontor has no server that could vouch for the files of a company folder, and anyone who can write the folder can change them. What kontor does (ADR 0009):
+
+- An issued invoice, a cancellation and a finalized quote carry the SHA-256 of their own record (`issued.recordSha256`) besides the SHA-256 of their PDF, and their line in the audit log carries the same hash and the totals. kontor never writes an issued record or its PDF again.
+- Every line of the audit log carries `prev`, the SHA-256 of the line before it. Appends run one at a time and never drop a line written before.
+- When a company is opened, kontor checks the records against their hash and the audit log, whether every issued PDF is there, which files in `documents/issued/`, `documents/quotes/` and `audit/` belong to nothing, and the chain of the log; on demand it also reads every PDF. What it finds is shown on the overview and on the document; nothing is changed.
+
+What it does not protect: the hashes are not keyed (a key in the folder could be read by the same person). Someone who knows the format can recompute a record hash and every later line of the log, and the last line of the log can be changed without breaking the chain. The check finds accidents, sync problems and careless edits; it does not prove that nothing was changed.
+
 ## Scope
 
 In scope: the kontor application and the code and build pipeline in this repository. Of particular interest:

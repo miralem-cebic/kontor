@@ -53,7 +53,7 @@ Angebotsstatus (angenommen, abgelehnt), Rechnungskorrekturen und Gutschriften, G
 
 ### Fertige Version
 
-1. Auf der Seite [Releases](https://github.com/miralem-cebic/kontor/releases) die neueste `kontor-<version>.zip` herunterladen und mit der beigefügten `.sha256`-Datei prüfen.
+1. Auf der Seite [Releases](https://github.com/miralem-cebic/kontor/releases) die neueste `kontor-<version>.zip` herunterladen und mit der beigefügten `.sha256`-Datei prüfen. Mit der GitHub CLI lässt sich auch die Herkunft prüfen: `gh attestation verify kontor-<version>.zip -R miralem-cebic/kontor` bestätigt, dass das Archiv in diesem Repository von der Release-Pipeline gebaut wurde. Welche Pakete in der App stecken, steht in `kontor-<version>.cdx.json` (SBOM).
 2. Das Archiv entpacken und `index.html` per Doppelklick in Chrome oder Edge öffnen.
 3. Der Assistent führt durch die Einrichtung. Wähle am besten einen neuen, leeren Ordner für dein Unternehmen.
 

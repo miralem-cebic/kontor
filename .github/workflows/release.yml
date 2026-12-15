@@ -1,5 +1,6 @@
 # Publishes a GitHub release whenever a version tag such as v1.2.0 is pushed.
 # Release notes combine the matching CHANGELOG.md section with GitHub's generated notes.
+# The release carries the zip, its SHA-256, the SBOM (CycloneDX) and signed build provenance for both files.
 name: Release
 
 on:
@@ -85,9 +86,42 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
 
+  # Signed SLSA build provenance for the zip and the SBOM (Sigstore, stored by GitHub), and the SBOM attested
+  # for the zip. Check a download with: gh attestation verify kontor-<version>.zip -R miralem-cebic/kontor
+  # Only this job may request an OIDC token; publish, which can write to the repository, cannot.
+  attest:
+    name: attest
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    steps:
+      - name: Download package
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: kontor-package
+          path: release
+
+      - name: Attest build provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            release/kontor-*.zip
+            release/kontor-*.cdx.json
+
+      - name: Attest the SBOM of the zip
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: release/kontor-*.zip
+          sbom-path: release/kontor-${{ github.ref_name }}.cdx.json
+
   publish:
     name: publish
-    needs: build
+    needs: [build, attest]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

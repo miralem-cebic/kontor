@@ -42,3 +42,5 @@ None of these ship: they build, check and test the app.
 | Package | Held at | Why |
 | --- | --- | --- |
 | `typescript` | `~6.0` | The peer range of `typescript-eslint` is `<6.1.0`; with a newer TypeScript `npm ci` fails with `ERESOLVE` |
+
+Dependabot does not propose what is held back (an `ignore` entry in `.github/dependabot.yml`). Remove the entry together with the row.

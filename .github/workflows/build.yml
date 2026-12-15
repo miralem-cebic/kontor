@@ -34,13 +34,15 @@ jobs:
           node-version-file: .nvmrc
 
       # --no-audit: the install does not wait for npm's audit service; the next step audits.
+      # --ignore-scripts: no install script of a dependency runs while the released dist/ is built. None is
+      # needed: the only package with one is fsevents, which is macOS only (the Dockerfile installs the same way).
       - name: Install, test and build
         if: ${{ hashFiles('package.json') != '' }}
         run: |
           if [ -f package-lock.json ]; then
-            npm ci --no-audit
+            npm ci --no-audit --ignore-scripts
           else
-            npm install --no-audit
+            npm install --no-audit --ignore-scripts
           fi
           npm run typecheck
           npm run lint --if-present
@@ -82,6 +84,17 @@ jobs:
             fi
           done
           echo "::warning::npm's audit service returned no report in 3 attempts, so the production dependencies were not audited in this run. Re-run the job to audit them."
+
+      # The development dependencies (lint, tests, build tools) only warn: their advisories are shown on every run,
+      # but do not block a pull request. Dependabot proposes the fixes.
+      - name: Audit all dependencies (warning only)
+        if: ${{ hashFiles('package.json') != '' }}
+        continue-on-error: true
+        timeout-minutes: 3
+        run: |
+          if ! timeout --kill-after=10 60 npm audit --audit-level=high; then
+            echo "::warning::npm audit reports high or critical advisories in the development dependencies, or its service did not answer. Run 'npm audit' for details."
+          fi
 
       # SEC-002 (engineering-baseline): the SBOM lists the production dependencies, which the build bundles into
       # the script; the dev tooling does not ship. release.yml attaches everything in release/ to the release.

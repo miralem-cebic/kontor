@@ -66,6 +66,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Small business (§ 19 UStG): an invoice can be for a service whose place of supply is abroad (§ 3a UStG). It shows no VAT and the note of § 3a instead of the note of § 19 UStG. Every other choice of a small business stays "no VAT, § 19".
 
+- Releases carry signed build provenance for the zip and its SBOM (#84). `gh attestation verify kontor-<version>.zip -R miralem-cebic/kontor` checks that a download was built by the release workflow of this repository. The app itself does not change.
+
 ### Changed
 
 - Long lists stay fast (#89): the lists of invoices, expenses and contacts show 100 rows at a time, with "Weitere 100 anzeigen" ("Show 100 more") below the table, which moves the focus to the first new row. A search or filter starts again with the first 100 matches; the filter counts of the invoices still count every invoice. Typing in the search box no longer waits for the list, and the amount and payment status of every invoice are worked out once instead of once per filter on every keystroke. With 20,000 invoices a keystroke took more than 2.5 s before.

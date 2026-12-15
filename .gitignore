@@ -17,6 +17,9 @@ npm-debug.log*
 !.env.example
 *.local
 
+# Personal Claude Code settings (.claude/settings.json is shared)
+.claude/settings.local.json
+
 # Editor and IDE
 .idea/
 .vscode/

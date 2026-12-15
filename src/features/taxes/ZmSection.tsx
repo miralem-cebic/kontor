@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
-import { buildZm, exportZmCsv, ZM_NOTICE_TEXT, zmCopyValue, zmKindText, zmProblemText } from '../../app/zm';
+import { saveFillingAidPdf, zmPdfSource } from '../../app/fillingAidPdf';
+import { buildZm, exportZmCsv, exportZmImport, ZM_NOTICE_TEXT, zmCopyValue, zmKindText, zmProblemText } from '../../app/zm';
 import { ExternalLink } from '../../components/ExternalLink';
 import { SelectField } from '../../components/Field';
 import { isoDateOf, toLocalDate } from '../../domain/dates';
@@ -8,7 +9,7 @@ import { taxParams } from '../../domain/tax/params';
 import { lastCompletedPeriod, type UstvaPeriod, type UstvaPeriodKind } from '../../domain/ustva';
 import { ZM_PORTAL_URL, zmWholeEuros, type ZmLine } from '../../domain/zm';
 import { currentLang, fmt, t } from '../../i18n';
-import { useApp } from '../../store/appStore';
+import { showToast, useApp } from '../../store/appStore';
 import { copyText } from './copy';
 
 // The summary report (ZM, R8) as a filling aid: the period, the due date, one line per recipient VAT ID with a copy button
@@ -136,6 +137,19 @@ export function ZmSection() {
           <div className="card-actions">
             <button type="button" className="btn" onClick={() => exportZmCsv(zm)}>
               {t('zm.exportCsv')}
+            </button>
+            <button type="button" className="btn" onClick={() => void saveFillingAidPdf(zmPdfSource(view, company, today)).catch(() => showToast(t('error.other')))}>
+              {t('fillingAid.exportPdf')}
+            </button>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => {
+                const problem = exportZmImport(zm);
+                if (problem) showToast(problem);
+              }}
+            >
+              {t('zm.importFile')}
             </button>
           </div>
         </>

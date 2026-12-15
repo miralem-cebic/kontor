@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react';
+import { saveFillingAidPdf, ustvaPdfSource } from '../../app/fillingAidPdf';
 import { buildUstva, exportUstvaCsv, owesReverseChargeTax, ustvaBookingLabel, ustvaCopyValue, ustvaFieldText, ustvaTerms, type UstvaBookingSources } from '../../app/ustva';
 import { SelectField } from '../../components/Field';
 import { isoDateOf, toLocalDate } from '../../domain/dates';
 import { cents, formatCents, type Cents } from '../../domain/money';
 import { lastCompletedPeriod, wholeEuros, type UstvaField, type UstvaNotice, type UstvaPeriod, type UstvaPeriodKind } from '../../domain/ustva';
 import { currentLang, fmt, t, type MessageKey } from '../../i18n';
-import { useApp } from '../../store/appStore';
+import { showToast, useApp } from '../../store/appStore';
 import { copyText } from './copy';
 
 // The advance VAT return as a filling aid (R1): the period, the due date, the fields of the form with a copy button per
@@ -176,6 +177,9 @@ export function UstvaSection() {
       <div className="card-actions">
         <button type="button" className="btn" onClick={() => exportUstvaCsv(result)}>
           {t('ustva.exportCsv')}
+        </button>
+        <button type="button" className="btn" onClick={() => void saveFillingAidPdf(ustvaPdfSource(result, company, today)).catch(() => showToast(t('error.other')))}>
+          {t('fillingAid.exportPdf')}
         </button>
       </div>
 

@@ -181,6 +181,7 @@ export const sampleIssued = (number = 'RE-2026-0001', over: Partial<IssuedInfo> 
   issuedAt: '2026-10-31T10:00:00.000Z',
   snapshot: { company: sampleProfile(), customer: sampleContact(), account: sampleAccount(), organiser: null },
   pdf: { file: `${number}.pdf`, sha256: 'a'.repeat(64) },
+  recordSha256: null,
   ...over,
 });
 

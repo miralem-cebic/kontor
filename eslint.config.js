@@ -23,10 +23,19 @@ export default tseslint.config(
     rules: {
       '@typescript-eslint/no-non-null-assertion': 'error',
       '@typescript-eslint/no-explicit-any': 'error',
-      // A literal gets a type annotation, not an `as` cast: the compiler then checks it (TS-016 of engineering-baseline)
+      // A literal gets a type annotation, not an `as` cast: the compiler then checks it (TS-016 of engineering-baseline).
+      // `as` stays allowed otherwise: the branded types (Cents, the IDs) are made by a cast after their check
       '@typescript-eslint/consistent-type-assertions': [
         'error',
         { assertionStyle: 'as', objectLiteralTypeAssertions: 'never', arrayLiteralTypeAssertions: 'never' },
+      ],
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector:
+            "TSAsExpression[typeAnnotation.type!='TSUnknownKeyword'][expression.type='CallExpression'][expression.callee.object.name='JSON'][expression.callee.property.name='parse']",
+          message: 'Parsed file content is untrusted: take it as unknown and validate it (src/data/validate.ts), do not assert a type.',
+        },
       ],
     },
   },

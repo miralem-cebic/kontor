@@ -1,7 +1,8 @@
 # Continuous integration for pull requests and the main branch.
-# Required status checks for the main branch ruleset: pr-title, markdown-lint, e2e and
-# build / package (job "build" calling build.yml). "conformance" and "docker" are not required,
-# see "Repository settings" in CONTRIBUTING.md.
+# Required status checks of the ruleset "main": pr-title, markdown-lint, e2e, build / package (job "build" calling
+# build.yml) and conformance / check (job "check" of the baseline workflow). "docker" is not required. Renaming one
+# of these jobs leaves pull requests waiting for the old name: change the ruleset together with the job, see
+# "Repository settings" in CONTRIBUTING.md.
 name: CI
 
 on:
@@ -60,7 +61,7 @@ jobs:
       # The runner image ships Google Chrome; Playwright uses it (channel "chrome"), so no browser is downloaded.
       - name: Build and run the file:// checks
         run: |
-          npm ci
+          npm ci --ignore-scripts
           npm run build
           npm run check:file
           npx playwright test

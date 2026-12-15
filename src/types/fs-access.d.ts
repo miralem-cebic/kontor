@@ -11,6 +11,8 @@ interface FileSystemDirectoryHandle {
 }
 
 interface Window {
+  /** Asks where to save a file and returns it, to write it directly (the exit archive, #92) */
+  showSaveFilePicker?(options?: { id?: string; suggestedName?: string; types?: { description?: string; accept: Record<string, string[]> }[] }): Promise<FileSystemFileHandle>;
   showDirectoryPicker?(options?: {
     id?: string;
     mode?: FsPermissionMode;

@@ -1,5 +1,28 @@
-/* Inter locally (fontsource), embedded as a data: URL in the build. Latin covers German umlauts, ß and €. */
-@import '@fontsource/inter/latin-400.css';
-@import '@fontsource/inter/latin-500.css';
-@import '@fontsource/inter/latin-600.css';
-@import '@fontsource/inter/latin-700.css';
+/*
+ * Inter locally (fontsource, Latin subset: German umlauts, ß and €), embedded as data: URLs in the build. Only the
+ * woff2 files and only the weights the design uses (400, 500, 600): fontsource's own CSS lists a woff fallback that
+ * Chrome and Edge never load, and weight 700 is mapped to 600 in base.css (#98).
+ */
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400;
+  src: url('@fontsource/inter/files/inter-latin-400-normal.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 500;
+  src: url('@fontsource/inter/files/inter-latin-500-normal.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 600;
+  src: url('@fontsource/inter/files/inter-latin-600-normal.woff2') format('woff2');
+}

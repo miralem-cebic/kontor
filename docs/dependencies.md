@@ -1,43 +1,46 @@
 # Dependencies
 
-Why each package in `package.json` is there, and which native alternative was weighed against it. The owner of every dependency is the maintainer, [@miralem-cebic](https://github.com/miralem-cebic) (see `.github/CODEOWNERS`): he decides on adding, updating and removing packages.
+Every third-party package is attack surface and upgrade work, so each one is listed here with what it is for and the
+native alternative that was considered (rule `GEN-012` of [engineering-baseline](https://github.com/miralem-cebic/engineering-baseline)).
+Owner of every entry is the maintainer named in `.github/CODEOWNERS`. A new dependency is added to this list in the
+same pull request; one that is removed from `package.json` is removed here too.
 
-The rule of [CLAUDE.md](../CLAUDE.md) holds: the app has no runtime dependency beyond those listed here, and it loads nothing over the network. Add a row before adding a package, and remove the row with the package.
+## Runtime
 
-## Runtime dependencies
-
-These are bundled into `dist/assets/app.js`, so every user runs them. The SBOM of a release lists them with their own dependencies (`kontor-<version>.cdx.json`).
-
-| Package | Purpose | Native alternative considered |
-| --- | --- | --- |
-| `react`, `react-dom` | The user interface: components, state per form, rendering | Plain DOM APIs or web components: possible, but the app has dozens of forms and lists with derived state, and every one would need its own update code |
-| `zustand` | The store of the app (`src/store/appStore.ts`, `src/store/prefs.ts`, `src/app/session.ts`): state, actions and selectors | React context with `useSyncExternalStore`: possible; zustand is about 1 KB and re-renders only the components whose selection changed |
-| `date-fns` | Dates in fixed patterns such as `dd.MM.yyyy` in German and English (`src/i18n/index.ts`), the date in backup names (`src/data/maintenance.ts`) | `Intl.DateTimeFormat`: localizes, but has no fixed patterns; only `format` and two locales are bundled |
-| `@cantoo/pdf-lib` | Writes the PDFs of quotes, invoices, cancellations and dunning letters, later ZUGFeRD ([ADR 0005](adr/0005-e-invoice-library.md)) | None: a browser has no API that writes a PDF file; printing to PDF gives no control over the file, no PDF/A and no embedded XML |
-| `@cantoo/fontkit` | Embeds the fonts of a PDF as subsets ([ADR 0005](adr/0005-e-invoice-library.md), update of 24 October 2026) | The 14 standard PDF fonts need no fontkit, but they are not embedded, which PDF/A does not allow |
-| `@expo-google-fonts/inter` | Inter as static TTF files for the PDFs (`src/pdf/assets.ts`), with the full character set | Copying the TTF files into the repository: possible; the package keeps their source, version and licence (OFL-1.1) traceable |
-| `@fontsource/inter` | Inter for the interface, the Latin subset embedded as a `data:` URL (`src/styles/fonts.css`) | System fonts (`system-ui`): no download at all, but the interface would look different on every system and differ from the PDFs |
-
-## Development dependencies
-
-These run on the developer's machine and in CI. They do not reach `dist/` as code, but the build tools produce it.
+The build bundles these into the single script of `dist/index.html`. They ship with every release, and the release
+lists them in its CycloneDX SBOM (`kontor-<version>.cdx.json`).
 
 | Package | Purpose | Native alternative considered |
 | --- | --- | --- |
-| `typescript` | The type check (`npm run typecheck`, the first step of `npm run build`) | None: Node strips types but does not check them |
-| `vite`, `@vitejs/plugin-react` | The build into one classic script for `file://` (`vite.config.ts`), the dev server | None in Node; a hand-written bundler would have to inline CSS, fonts and the ICC profile |
-| `vitest` | The unit tests (`npm test`), with the asset rules of the Vite configuration | `node:test`: Node strips the types, but does not resolve the `?inline` imports and the asset rules of the Vite configuration |
-| `fast-check` | Property tests for money, sums and rounding, which CLAUDE.md requires | None |
-| `fake-indexeddb` | IndexedDB in Node for `tests/unit/handleStore.test.ts` | None: Node has no IndexedDB |
-| `@playwright/test`, `playwright-core` | The e2e tests and `npm run check:file` in the installed Chrome under `file://` | Node cannot drive a browser by itself; own code over the DevTools protocol would replace a maintained tool |
-| `eslint`, `@eslint/js`, `typescript-eslint`, `eslint-plugin-react-hooks`, `globals` | Lint with type-aware rules and zero warnings (`npm run lint`) | None; `tsc` finds type errors, not these patterns |
-| `markdownlint-cli2` | The Markdown lint (`npm run lint:md`, CI job `markdown-lint`) | None |
-| `@types/node`, `@types/react`, `@types/react-dom` | Types for Node and React | None |
+| `react`, `react-dom` | User interface | DOM APIs by hand: no components, no declarative updates, much more code for every form and list |
+| `zustand` | State store; `src/store/appStore.ts` owns every state change | React context with `useReducer`: re-renders every consumer on every change, and actions outside components need extra plumbing |
+| `date-fns` | Date formatting in German and English (`src/i18n/`), file names of the backups | `Intl.DateTimeFormat`: no pattern strings such as `yyyy-MM-dd`, so the formats would differ by browser locale |
+| `@cantoo/pdf-lib` | PDF of quotes, invoices, cancellations and dunning letters; ZUGFeRD / Factur-X as PDF/A-3 (ADR 0005) | None: browsers can print to PDF but cannot write a PDF file with embedded fonts, attachments and XMP. `@e-invoice-eu/core` was rejected in ADR 0005 (needs `unsafe-eval` and network) |
+| `@cantoo/fontkit` | Embeds the fonts into the PDF as subsets, for `@cantoo/pdf-lib` | None: pdf-lib needs a fontkit instance to embed any font other than its 14 standard fonts, which only cover WinAnsi characters |
+| `@fontsource/inter` | Inter for the interface, embedded as a `data:` URL in the CSS (Latin subset) | A system font stack: looks different on every system; a web font from a CDN is refused by the CSP (`connect-src 'none'`) |
+| `@expo-google-fonts/inter` | Inter as static TTF files (full character set) for the PDFs | The WOFF files of `@fontsource/inter`: fontkit cannot subset them (ADR 0005) |
 
-## Held back on purpose
+## Development
 
-| Package | Held at | Why | Lift when |
-| --- | --- | --- | --- |
-| `typescript` | below 6.1 (`~6.0`) | `typescript-eslint` declares the peer range `>=4.8.4 <6.1.0`; a newer TypeScript makes `npm ci` fail with ERESOLVE | `typescript-eslint` supports it |
+None of these ship: they build, check and test the app.
+
+| Package | Purpose | Native alternative considered |
+| --- | --- | --- |
+| `typescript` | Strict type check (`npm run typecheck`, before every build) | None: Vite strips types but does not check them |
+| `vite`, `@vitejs/plugin-react` | Production build as one classic script for `file://`, dev server | None: browsers cannot load TypeScript or JSX, and the app must be one script without `type="module"` |
+| `eslint`, `@eslint/js`, `typescript-eslint`, `eslint-plugin-react-hooks`, `globals` | Zero-warning lint with type-aware rules and the rules of hooks | None: `tsc` has no lint rules such as floating promises or exhaustive switches |
+| `@types/node`, `@types/react`, `@types/react-dom` | Types for Node (scripts, configs, tests) and React | None |
+| `vitest` | Unit tests (`tests/unit`) | `node:test`: no Vite transform, so no TSX and no `?inline` imports of fonts and the ICC profile as in the build |
+| `fast-check` | Property-based tests (money, rounding, parsing, IBAN check digits) | None: `node:test` and Vitest have no generators or shrinking, and hand-written generators would need their own tests |
+| `fake-indexeddb` | IndexedDB in unit tests of the folder handle store | None: Node has no IndexedDB |
+| `@playwright/test` | End-to-end tests against `dist/index.html` in the installed Chrome | None: no other way to drive a real Chrome over `file://` |
+| `playwright-core` | Opens `dist/index.html` for `npm run check:file` | None, see `@playwright/test` (the same package without the test runner) |
+| `markdownlint-cli2` | Markdown lint, the same tool and rules as the CI job `markdown-lint` | None |
+
+## Pinned on purpose
+
+| Package | Held at | Why |
+| --- | --- | --- |
+| `typescript` | `~6.0` | The peer range of `typescript-eslint` is `<6.1.0`; with a newer TypeScript `npm ci` fails with `ERESOLVE` |
 
 Dependabot does not propose what is held back (an `ignore` entry in `.github/dependabot.yml`). Remove the entry together with the row.

@@ -206,7 +206,7 @@ export function zm(input: ZmInput): ZmResult {
 
   type Entry = { inv: ZmInvoice; kind: ZmKind; date: string };
   const entries: Entry[] = [];
-  const noticed = { notTaxableEu: [] as ZmInvoice[], placeUnknown: [] as ZmInvoice[] };
+  const noticed: Record<'notTaxableEu' | 'placeUnknown', ZmInvoice[]> = { notTaxableEu: [], placeUnknown: [] };
   for (const inv of input.invoices) {
     const cls = classify(inv);
     if (cls === null) continue;

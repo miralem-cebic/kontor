@@ -1,5 +1,6 @@
 # Reusable build workflow. Called by ci.yml for pull requests and by release.yml for tags.
-# Runs lint, tests and the production build, then packages dist/ into a zip with a SHA-256 checksum and an SBOM.
+# Runs lint, tests and the production build, then packages dist/ into a zip with a SHA-256 checksum and a
+# CycloneDX SBOM of the production dependencies bundled into it.
 name: Build
 
 on:
@@ -95,9 +96,9 @@ jobs:
             echo "::warning::npm audit reports high or critical advisories in the development dependencies, or its service did not answer. Run 'npm audit' for details."
           fi
 
-      # The SBOM lists the production dependencies, the packages that are bundled into dist/ (CycloneDX, from
-      # package-lock.json). The release publishes it next to the zip.
-      - name: Create package, SBOM and checksum
+      # SEC-002 (engineering-baseline): the SBOM lists the production dependencies, which the build bundles into
+      # the script; the dev tooling does not ship. release.yml attaches everything in release/ to the release.
+      - name: Create package, checksum and SBOM
         env:
           VERSION: ${{ inputs.version }}
         run: |
@@ -109,7 +110,7 @@ jobs:
           ARCHIVE="kontor-${VERSION}.zip"
           (cd "$APP_DIR" && zip -r -q "$GITHUB_WORKSPACE/release/$ARCHIVE" .)
           (cd release && sha256sum "$ARCHIVE" > "$ARCHIVE.sha256")
-          npm sbom --sbom-format cyclonedx --omit dev --package-lock-only > "release/kontor-${VERSION}.cdx.json"
+          npm sbom --omit dev --sbom-format cyclonedx --sbom-type application > "release/kontor-${VERSION}.cdx.json"
           ls -lh release
 
       - name: Upload package

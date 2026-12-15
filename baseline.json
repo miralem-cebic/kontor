@@ -1,7 +1,6 @@
 {
-  "baseline": "0.1.0",
+  "baseline": "0.6.0",
   "ecosystems": ["typescript", "react"],
   "topology": "local-only",
-  "repo": "miralem-cebic/kontor",
-  "waivers": []
+  "repo": "miralem-cebic/kontor"
 }

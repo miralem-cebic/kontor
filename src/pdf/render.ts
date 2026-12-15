@@ -6,7 +6,7 @@ import fontkit from '@cantoo/fontkit';
 import { degrees, PDFDocument, PDFName, PDFString, rgb, type PDFFont, type PDFImage, type PDFPage, type RGB } from '@cantoo/pdf-lib';
 import type { PdfAssets } from './assets';
 import type { DocumentContent } from './content';
-import { layoutDocument, type FontKind, type Item, type Layout, type Tone } from './layout';
+import { layoutDocument, type FontKind, type Item, type Layout, type Metrics, type Tone } from './layout';
 
 export interface LogoImage {
   type: 'png' | 'jpeg';
@@ -28,7 +28,27 @@ const TONES: Record<Tone, RGB> = {
 
 const LANGUAGE_TAG = { de: 'de-DE', en: 'en-GB' } as const;
 
-function draw(page: PDFPage, item: Item, fonts: Record<FontKind, PDFFont>, logo: PDFImage | null) {
+/**
+ * The widths of texts in the embedded fonts, as pdf-lib measures them when it draws, but each text only once per font:
+ * the layout asks for the same words, cells and lines again and again, and a measurement shapes the whole text (#90).
+ * The width at size 1000 is kept and scaled, which is the same computation as `widthOfTextAtSize`, so the layout does
+ * not change by a single bit.
+ */
+export function fontMetrics(fonts: Record<FontKind, PDFFont>): Metrics {
+  const known: Record<FontKind, Map<string, number>> = { regular: new Map(), bold: new Map() };
+  return {
+    width(text, font, size) {
+      let atThousand = known[font].get(text);
+      if (atThousand === undefined) {
+        atThousand = fonts[font].widthOfTextAtSize(text, 1000);
+        known[font].set(text, atThousand);
+      }
+      return atThousand * (size / 1000);
+    },
+  };
+}
+
+function draw(page: PDFPage, item: Item, fonts: Record<FontKind, PDFFont>, metrics: Metrics, logo: PDFImage | null) {
   const height = page.getHeight();
   switch (item.kind) {
     case 'text':
@@ -49,7 +69,7 @@ function draw(page: PDFPage, item: Item, fonts: Record<FontKind, PDFFont>, logo:
     case 'watermark': {
       // centred on the page, rising at 45°
       const font = fonts.bold;
-      const w = font.widthOfTextAtSize(item.text, item.size);
+      const w = metrics.width(item.text, 'bold', item.size);
       const h = font.heightAtSize(item.size, { descender: false });
       const angle = Math.PI / 4;
       const x = page.getWidth() / 2 - (w / 2) * Math.cos(angle) + (h / 2) * Math.sin(angle);
@@ -101,10 +121,11 @@ export async function renderPdf(content: DocumentContent, assets: PdfAssets, log
     bold: await doc.embedFont(assets.semiBold, { subset: true }),
   };
   const image = logo ? await (logo.type === 'png' ? doc.embedPng(logo.bytes) : doc.embedJpg(logo.bytes)) : null;
-  const layout = layoutDocument(content, { width: (text, font, size) => fonts[font].widthOfTextAtSize(text, size) }, { logo: image !== null });
+  const metrics = fontMetrics(fonts);
+  const layout = layoutDocument(content, metrics, { logo: image !== null });
   for (const p of layout.pages) {
     const page = doc.addPage([layout.width, layout.height]);
-    for (const item of p.items) draw(page, item, fonts, image);
+    for (const item of p.items) draw(page, item, fonts, metrics, image);
   }
 
   const { meta } = content;

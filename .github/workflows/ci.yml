@@ -85,13 +85,11 @@ jobs:
     name: docker
     uses: ./.github/workflows/docker.yml
 
-  # Pinned to engineering-baseline v0.1.0. baseline-ref selects the checker the workflow runs; without it
-  # the workflow runs main. baseline-ref is the tag, not the commit: npx (npm 10) cannot fetch a GitHub
-  # package by a full commit SHA ("GitFetcher requires an Arborist constructor"). On an update, change the
-  # commit in uses:, baseline-ref and "baseline" in baseline.json together: Dependabot only updates uses:.
+  # Pinned to the commit of engineering-baseline v0.6.0, tag in the comment. Since v0.2.0 the workflow runs the
+  # checker from the same commit, so this line pins the rules too. Dependabot updates it; change "baseline" in
+  # baseline.json in the same pull request.
   conformance:
     name: conformance
-    uses: miralem-cebic/engineering-baseline/.github/workflows/conformance.yml@a7e3acb3d2adb28d6a42d9c335bd35f2916d0e2c # v0.2.0
+    uses: miralem-cebic/engineering-baseline/.github/workflows/conformance.yml@54e2ab0898b8c10c7f460f6d43a58f68dd013397 # v0.6.0
     with:
       strict: false
-      baseline-ref: v0.1.0

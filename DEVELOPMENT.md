@@ -24,7 +24,8 @@ The project should not live inside a synced folder such as OneDrive, because `no
 | `npm run lint:md` | markdownlint-cli2 over all Markdown files, with the rules in `.markdownlint.jsonc` (the same tool and rules as the CI job `markdown-lint`) |
 | `npm test` | Unit and property tests (Vitest, `tests/unit`) |
 | `npm run test:e2e` | Build, then Playwright tests against `dist/index.html` via `file://` in the installed Chrome |
-| `npm run check:file` | Build acceptance test: opens `dist/index.html` via `file://` and checks console, secure context, API, font |
+| `npm run check:file` | Build acceptance test: checks the size budget of `dist/assets/`, opens `dist/index.html` via `file://` and checks console, secure context, API, font |
+| `npm run fonts:subset` | Makes the font subsets the PDFs embed (`src/pdf/assets/`) from `@expo-google-fonts/inter`; after a font update or a change of its character ranges |
 | `npm run verify` | The definition of done: `lint:md`, `lint`, `test`, `build` and `check:file`, in this order, stopping at the first failure. It does not run `typecheck` separately, because `build` does |
 | `npm run verify:full` | `verify`, then `test:e2e`. Needs an installed Chrome and takes longer, which is why e2e is not part of `verify` |
 | `scripts/docker-smoke.sh [image]` | Smoke test of the container image (default `kontor:test`, built with `docker build -t kontor:test .`): starts it like `compose.yaml` does and checks the page, the script, the security headers, compression, 404, the non-root user and the health check. Runs in CI for every pull request (job `docker`) |
@@ -43,7 +44,7 @@ Playwright uses the installed Chrome (`channel: 'chrome'`), so no browsers are d
 `eslint.config.js` starts from `@eslint/js` and `typescript-eslint` recommended. On top of that:
 
 - `react-hooks/rules-of-hooks` is an error; `react-hooks/exhaustive-deps` is a warning. Because `npm run lint` runs with `--max-warnings 0`, that warning blocks as well: fix the dependency list, or explain a deliberate exception in a comment next to a disable directive.
-- In `src/`: `no-non-null-assertion` and `no-explicit-any` are errors; type-aware `switch-exhaustiveness-check` and `no-floating-promises` are errors. `consistent-type-assertions` allows `as` but not on an object literal (annotate the variable instead), and a type asserted onto `JSON.parse(...)` is an error: parsed content is `unknown` until `src/data/validate.ts` has checked it (`as unknown` is fine). `tests/unit/lintRules.test.ts` checks these two. Tests keep the looser defaults.
+- In `src/`: `no-non-null-assertion` and `no-explicit-any` are errors; type-aware `switch-exhaustiveness-check` and `no-floating-promises` are errors. `consistent-type-assertions` allows `as` but not on an object or array literal (annotate the variable instead), and a type asserted onto `JSON.parse(...)` is an error: parsed content is `unknown` until `src/data/validate.ts` has checked it (`as unknown` is fine). `tests/unit/lintRules.test.ts` checks these two. Tests keep the looser defaults.
 - `tsconfig.json` has `verbatimModuleSyntax` (a type-only import is written `import type` or `{ type X }`) and `noImplicitOverride` (a method that overrides one of the base class needs `override`).
 
 CI (`.github/workflows/ci.yml`) runs these jobs for every pull request and for `main`:
@@ -53,7 +54,7 @@ CI (`.github/workflows/ci.yml`) runs these jobs for every pull request and for `
 | `pr-title` | Conventional Commits check of the pull request title (cannot be run locally) | yes |
 | `markdown-lint` | markdownlint-cli2 on `**/*.md`; locally `npm run lint:md` | yes |
 | `e2e` | `npm run build`, `npm run check:file`, `npx playwright test` in the Chrome of the runner image; locally `npm run test:e2e` | yes |
-| `build / package` | `.github/workflows/build.yml`: typecheck, lint, tests, build, then `npm audit --omit=dev --audit-level=high` (and `npm audit --audit-level=high` for all dependencies as a warning only), then the zip with its SHA-256 and the SBOM | yes |
+| `build / package` | `.github/workflows/build.yml`: typecheck, lint, tests, build, then `npm audit --omit=dev --audit-level=high` (and `npm audit --audit-level=high` for all dependencies as a warning only), then the zip with its SHA-256 and the CycloneDX SBOM (`npm sbom --omit dev`) | yes |
 | `docker / image` | Builds the container image and runs `scripts/docker-smoke.sh` against it, see "Container image" | no |
 | `conformance / check` | Checks the repository against [engineering-baseline](https://github.com/miralem-cebic/engineering-baseline), see below | yes |
 
@@ -61,26 +62,22 @@ CI (`.github/workflows/ci.yml`) runs these jobs for every pull request and for `
 
 Supply chain of the build:
 
-- Every action in `.github/workflows/` is pinned to a full commit SHA with its version in a comment (`uses: actions/checkout@<sha> # v7.0.1`). Dependabot updates both.
+- Every action in `.github/workflows/` is pinned to a full commit SHA with its version in a comment (`uses: actions/checkout@<sha> # v7.0.1`, rule `SEC-004`). Dependabot updates both.
 - Dependabot proposes updates every Monday for npm (minor and patch grouped into one pull request for production and one for development dependencies, a major update alone), GitHub Actions and the Docker base images. Why each package is there, and what is held back, is in [docs/dependencies.md](docs/dependencies.md).
 - CI and the Dockerfile install with `npm ci --ignore-scripts`, so no install script of a dependency runs while `dist/` is built.
 - A release publishes an SBOM of the bundled packages (`npm sbom`, CycloneDX) and signed build provenance for the zip and the SBOM (`actions/attest`, job `attest` in `release.yml`).
 
 ### Conformance (engineering-baseline)
 
-`baseline.json` in the repository root selects the rule set (`ecosystems`, `topology`), names the baseline version and lists the waivers. The `conformance` job runs the baseline checker against the repository and fails on a violated `must` rule (`strict: false`, so `should` rules are reported but do not fail the job). The job and the checker are pinned to a fixed version; the comment above the job in `ci.yml` explains how to update both together with `baseline` in `baseline.json`. `conformance / check` is a required check. Every rule passes, the `proposed` ones included; the `REPO-*` rules need a token and are skipped in CI, the settings they check are listed in [CONTRIBUTING.md](CONTRIBUTING.md#repository-settings-maintainers).
+`baseline.json` in the repository root selects the rule set (`ecosystems`, `topology`) and names the baseline version. The `conformance` job runs the baseline checker against the repository and fails on a violated `must` rule (`strict: false`, so `should` rules are reported but do not fail the job). The `uses:` line of the job is pinned to the commit of a baseline release, and the checker runs from the same commit. Dependabot proposes new releases there; change `baseline` in `baseline.json` in the same pull request. `conformance / check` is a required check. The `REPO-*` rules need a token and are skipped in CI; the settings they check are listed in [CONTRIBUTING.md](CONTRIBUTING.md#repository-settings-maintainers).
 
 To run it locally after `npm ci` (the ESLint-based rules need `node_modules`):
 
 ```bash
-npx github:miralem-cebic/engineering-baseline#v0.1.0 check
+npx github:miralem-cebic/engineering-baseline#v0.6.0 check
 ```
 
-If a rule fails, fix the cause. If it cannot be fixed in the same change, add a waiver with a reason and an expiry date to `baseline.json`; once the date has passed the rule fails again:
-
-```json
-"waivers": [{ "rule": "TS-010", "reason": "why this cannot be fixed yet", "expires": "2026-12-31" }]
-```
+If a rule fails, fix the cause. There are no waivers (since baseline 0.6.0): if kontor cannot meet a rule of a new release yet, it stays on the previous pinned version until it does, and a rule that is wrong for kontor is fixed in engineering-baseline. Every third-party package is justified in [docs/dependencies.md](docs/dependencies.md) (`GEN-012`).
 
 ## Building for `file://`
 
@@ -88,8 +85,9 @@ Chrome blocks module scripts and CORS requests under `file://`. Therefore:
 
 - `vite.config.ts`: `format: 'iife'`, no code splitting, `base: './'`, `modulePreload: false`.
 - `build/fileProtocol.ts`: a Vite plugin that removes `type="module"` and `crossorigin` from the built `index.html` and loads the script with `defer`. It fails the build if `type="module"` remains.
-- The Inter font (`@fontsource/inter`, Latin subset: umlauts, ß and € included) is embedded as a `data:` URL in the CSS.
-- The PDFs embed Inter as static TTF files (`@expo-google-fonts/inter`, full character set) and an sRGB ICC profile (`src/pdf/assets/`). `src/pdf/assets.ts` imports them with `?inline`, so they are part of the script as `data:` URLs and decoded when the first PDF is made; `*.icc` is listed in `assetsInclude` of `vite.config.ts` and `vitest.config.ts`. With pdf-lib and fontkit the script is about 2.3 MB.
+- The Inter font (`@fontsource/inter`, Latin subset: umlauts, ß and € included) is embedded as a `data:` URL in the CSS: only the woff2 files of the weights 400, 500 and 600 (`src/styles/fonts.css`); bold text uses 600 (`src/styles/base.css`).
+- The PDFs embed subsets of Inter (made from the static TTF files of `@expo-google-fonts/inter` by `npm run fonts:subset`, see `src/pdf/assets/README.md`) and an sRGB ICC profile (`src/pdf/assets/`). `src/pdf/assets.ts` imports them with `?inline`, so they are part of the script as `data:` URLs and decoded when the first PDF is made; `*.icc` is listed in `assetsInclude` of `vite.config.ts` and `vitest.config.ts`. With pdf-lib and fontkit the script is about 2 MB.
+- `npm run check:file` also checks the size budget: `dist/assets/` holds only `app.js` (at most 2 MiB) and `style.css` (at most 128 KiB). The script is parsed on every start, from disk and without a cache.
 - The same plugin adds a Content Security Policy (`CONTENT_SECURITY_POLICY`): no network access (`connect-src 'none'`), scripts only from the build, images from the build, `data:` and `blob:` (the logo). It is not added in `npm run dev`, because the dev server injects inline scripts. `npm run check:file` reports a refused inline script as a console error, which fails the check.
 
 ## Container image
@@ -163,7 +161,8 @@ src/
     repository.ts              Repository interface, StorageError
     result.ts                  Result instead of exceptions
     persister.ts               Watches the store, writes changes (400 ms debounce), emergency copy in localStorage
-    maintenance.ts             Daily backup (14 kept); the only place that removes files
+    backup.ts                  The lines of the daily backup (JSONL, gzipped, made a chunk at a time)
+    maintenance.ts             Daily backup (14 kept, 500 MB at most); the only place that removes files
     fs/FsRepository.ts         Repository on a FileSystemDirectoryHandle
     fs/handleStore.ts          The company folders of this browser (several handles, IndexedDB)
     fs/memoryFs.ts             In-memory folder (unit tests)
@@ -194,7 +193,7 @@ src/
 2. No entry: the setup assistant. Otherwise the last opened company (`prefs.lastCompany`) or the first one.
 3. If the browser still has write permission, the company is loaded; otherwise "Continue with …" asks for permission (needs a click).
    Before its records are read, the window takes the Web Lock of the company (`app/companyLock.ts`, `kontor.company.<id>`) and holds it while the company is open. A second window of the same browser does not get it and shows that the company is open elsewhere (`busy`); "Open here" takes the lock over. The first window then writes what is pending, closes the company, shows that it was opened elsewhere and says so on the `BroadcastChannel` `kontor.session`; the new window waits for that (at most 3 s) and reads `company.json` again. This guards against a second tab, not against a second device.
-4. Loading: `readCompany` (validated), the records of every kind (`loadContacts`, `loadItems`, `loadDocuments`, …; a broken file is left out and kept in `loadIssues` of the store), then the store, the persister, an emergency copy from an earlier session if it is newer, the logo and the daily backup. One toast sums up the load; the files that could not be read stay listed with their reason on the overview, the reports and the taxes (`LoadIssuesNotice`), and while there are any, no daily backup is written, so that the older, complete backups are not pushed out.
+4. Loading: `readCompany` (validated), the records of every kind (`loadContacts`, `loadItems`, `loadDocuments`, …; a broken file is left out and kept in `loadIssues` of the store), then the store, the persister, an emergency copy from an earlier session if it is newer, the logo and, once the page is idle, the daily backup (`app/backup.ts`; a failure shows in the sidebar). One toast sums up the load; the files that could not be read stay listed with their reason on the overview, the reports and the taxes (`LoadIssuesNotice`), and while there are any, no daily backup is written, so that the older, complete backups are not pushed out.
 5. The switcher opens another company: it asks for permission first (while the click counts as a user gesture), then writes what is pending and closes the current company.
 
 "Add company" runs the assistant while the current company stays open. A folder that already holds a company is opened directly. A folder that is empty becomes the company folder; in a folder that is not empty, a subfolder named after the company is created on "Finish". Nothing is written before "Finish": the logo first, `company.json` last, so a folder counts as set up only when it is complete.
@@ -225,7 +224,8 @@ kontor writes `company.json`, `contacts/`, `items/`, `documents/` (with `documen
 <company folder>/
   company.json            { schemaVersion, id, name, owner, address, contact, logo, tax, invoiceDefaults, bank, createdAt, fieldUpdatedAt }
   assets/logo-<hash>.<ext> logo files, named after the start of their SHA-256, never overwritten
-  backups/<YYYY-MM-DD>.json { schemaVersion, createdAt, company, contacts, items, documents, payments, dunnings, quoteStatuses, expenses, payouts }
+  backups/<YYYY-MM-DD>.jsonl.gz gzipped JSON lines: { kind: 'backup', schemaVersion, createdAt }, then { kind, record } per record (`BackupLine`);
+                          earlier versions wrote backups/<YYYY-MM-DD>.json { schemaVersion, createdAt, company, contacts, … }
   contacts/<id>.json      customers and suppliers, file name = contact ID; other names (conflict copies) are not read
   items/<id>.json         catalogue of items and services, named like contacts
   documents/<id>.json     quotes, invoices and cancellation invoices, named like contacts

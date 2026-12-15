@@ -440,6 +440,7 @@ const issued: Check<IssuedInfo> = (v, path) => {
     issuedAt: dateTime,
     snapshot,
     pdf: objectOf({ file: text(100), sha256 }),
+    recordSha256: nullable(sha256),
   })(v, path);
   return info.pdf.file === `${info.number}.pdf` ? info : fail(`${path}.pdf.file`, 'does not match the number');
 };

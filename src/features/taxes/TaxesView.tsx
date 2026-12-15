@@ -1,6 +1,7 @@
 import { t } from '../../i18n';
 import { UstvaSection } from './UstvaSection';
 import { ZmSection } from './ZmSection';
+import { IntegrityNotice } from '../shell/IntegrityNotice';
 import { LoadIssuesNotice } from '../shell/LoadIssuesNotice';
 
 // The taxes area: filling aids for returns. For now the advance VAT return (R1) and the summary report (ZM, R8); the income tax prepayments (R2) and the
@@ -14,6 +15,7 @@ export function TaxesView() {
       </header>
       <p className="lead">{t('taxes.lead')}</p>
       <LoadIssuesNotice />
+      <IntegrityNotice />
       <UstvaSection />
       <ZmSection />
     </div>

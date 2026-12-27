@@ -187,7 +187,8 @@ export function footerColumns(company: FooterSource, account: AccountDetails | n
   ].filter((column) => column.length > 0);
 }
 
-const NOTE_KEY = {
+/** The note on VAT of a document without it, for the PDF and the e-invoice */
+export const NOTE_KEY = {
   smallBusiness: 'totals.smallBusiness',
   reverseCharge: 'totals.reverseCharge',
   intraCommunitySupply: 'totals.intraCommunitySupply',

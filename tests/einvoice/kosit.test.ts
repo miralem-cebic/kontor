@@ -4,8 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { eInvoiceXml } from '../../src/app/eInvoice';
-import { E_INVOICE_CASES, issuedInvoice } from '../fixtures/einvoice/cases';
+import { makeXRechnung } from '../../src/app/eInvoice';
+import { E_INVOICE_CASES, issuedInvoice, type IssuedInvoice } from '../fixtures/einvoice/cases';
 
 // The XML of every case against the official validator of KoSIT with the XRechnung rules: the schema, EN 16931 and the
 // German rules (ADR 0005). scripts/fetch-kosit.mjs gets the validator; run with `npm run test:einvoice`.
@@ -21,10 +21,10 @@ interface Verdict {
   findings: string[];
 }
 
-const xmlOf = (inv: Parameters<typeof eInvoiceXml>[0]): string => {
-  const r = eInvoiceXml(inv);
+const xmlOf = (inv: IssuedInvoice): string => {
+  const r = makeXRechnung(inv, inv.issued);
   if (!r.ok) throw new Error(r.error.join(', '));
-  return r.value;
+  return new TextDecoder().decode(r.value);
 };
 
 const sample = xmlOf(issuedInvoice());

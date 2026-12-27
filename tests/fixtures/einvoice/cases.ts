@@ -5,7 +5,7 @@
 import { makeInvoice } from '../../../src/data/schema';
 import { newAccountId, newContactId } from '../../../src/data/ids';
 import type { InvoiceFile } from '../../../src/data/types';
-import type { InvoiceContent, IssueSnapshot } from '../../../src/domain/invoice';
+import { cancellationContent, type InvoiceContent, type IssueSnapshot } from '../../../src/domain/invoice';
 import { basisPoints, cents, quantity } from '../../../src/domain/money';
 import { sampleContact, sampleInvoice, sampleIssued, sampleLine, sampleProfile } from '../../unit/fixtures';
 
@@ -17,7 +17,19 @@ export function issuedInvoice(content: Partial<InvoiceContent> = {}, snapshot: P
   return { ...makeInvoice(newContactId(), newAccountId(), sampleInvoice(content), null), issued: { ...issued, snapshot: { ...issued.snapshot, ...snapshot } } };
 }
 
+/** The cancellation of an issued invoice, with the number after it */
+export const cancellationInvoice = (original: IssuedInvoice): IssuedInvoice => ({
+  ...original,
+  ...cancellationContent(original, '2026-11-05'),
+  issued: { ...original.issued, number: 'RE-2026-0002' },
+  cancels: { id: original.id, number: original.issued.number, date: original.date },
+});
+
 const reduced = basisPoints(700);
+const smallBusiness = sampleProfile({ tax: { ...sampleProfile().tax, vatId: '', vat: { kind: 'smallBusiness' } } });
+const austrian = sampleContact({ name: 'Kunde GmbH', address: { street: 'Ring 1', postalCode: '1010', city: 'Wien', country: 'AT' }, vatId: 'ATU12345678' });
+const swiss = sampleContact({ address: { street: 'Bahnhofstrasse 1', postalCode: '8001', city: 'Zürich', country: 'CH' }, vatId: '' });
+const discounted = { lines: [sampleLine({ discount: { kind: 'percent', rate: basisPoints(1000) } }), sampleLine({ vatRate: reduced })], discount: { kind: 'amount', amount: cents(10_001) } } as const satisfies Partial<InvoiceContent>;
 
 export const E_INVOICE_CASES: readonly { name: string; invoice: () => IssuedInvoice }[] = [
   { name: 'two-rates', invoice: () => issuedInvoice() },
@@ -84,4 +96,14 @@ export const E_INVOICE_CASES: readonly { name: string; invoice: () => IssuedInvo
       ),
   },
   { name: 'english', invoice: () => issuedInvoice({ service: { kind: 'date', date: '2026-10-30' }, serviceTime: { start: '09:00', end: '' } }, { customer: sampleContact({ language: 'en' }) }) },
+  { name: 'small-business', invoice: () => issuedInvoice({}, { company: smallBusiness }) },
+  { name: 'small-business-with-vat-id-and-discount', invoice: () => issuedInvoice({ ...discounted }, { company: sampleProfile({ tax: { ...smallBusiness.tax, vatId: 'DE136695976' } }) }) },
+  { name: 'reverse-charge-eu', invoice: () => issuedInvoice({ taxTreatment: 'reverseCharge' }, { customer: austrian }) },
+  { name: 'reverse-charge-germany', invoice: () => issuedInvoice({ taxTreatment: 'reverseCharge', ...discounted }) },
+  { name: 'intra-community-supply', invoice: () => issuedInvoice({ taxTreatment: 'intraCommunitySupply', service: { kind: 'date', date: '2026-10-30' } }, { customer: austrian }) },
+  { name: 'not-taxable', invoice: () => issuedInvoice({ taxTreatment: 'notTaxable', ...discounted }, { customer: swiss }) },
+  { name: 'not-taxable-small-business', invoice: () => issuedInvoice({ taxTreatment: 'notTaxable' }, { company: smallBusiness, customer: swiss }) },
+  { name: 'cancellation', invoice: () => cancellationInvoice(issuedInvoice()) },
+  { name: 'cancellation-with-discounts', invoice: () => cancellationInvoice(issuedInvoice({ ...discounted })) },
+  { name: 'cancellation-small-business', invoice: () => cancellationInvoice(issuedInvoice({}, { company: smallBusiness })) },
 ];

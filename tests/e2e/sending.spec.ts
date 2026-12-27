@@ -61,6 +61,8 @@ test('sending: an invoice and a dunning go out as mail files with their PDF atta
   expect(mail.startsWith('X-Unsent: 1\r\n')).toBe(true);
   expect(mail).toContain('To: einkauf@kunde.example\r\n');
   expect(mail).toContain('Content-Type: application/pdf; name="Rechnung_RE-2026-0001_Kunde-GmbH.pdf"');
+  // the contact of the test company has no phone number, so there is no XRechnung to attach
+  expect(mail).not.toContain('application/xml');
   await expect(page.getByRole('status').filter({ hasText: 'E-Mail-Datei Rechnung_RE-2026-0001_Kunde-GmbH.eml erstellt' })).toBeVisible();
 
   // the dunning: its letter is a mail of its own, and the table row opens its form

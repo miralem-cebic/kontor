@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { cancel, issue, issueQuote, type IssueContext } from '../../src/app/issue';
 import { issueDunning, type DunningContext } from '../../src/app/dunning';
-import { mailDefaults, mailFile, recordSend, type SendContext, type SendSource } from '../../src/app/sending';
+import { mailDefaults, mailFile, recordSend, xmlChoice, type SendContext, type SendSource } from '../../src/app/sending';
 import { FsRepository } from '../../src/data/fs/FsRepository';
 import { MemDir } from '../../src/data/fs/memoryFs';
 import type { DocumentId, DunningId } from '../../src/data/ids';
@@ -110,6 +110,30 @@ describe('the mail of an issued invoice', () => {
     const stored = Buffer.from(await storedPdf('RE-2026-0001.pdf')).toString('base64');
     expect(body.replace(/\n/g, '')).toContain(stored);
     expect(r.files).toEqual([{ file: 'RE-2026-0001.pdf', sha256: inv.issued?.pdf.sha256 }]);
+  });
+
+  it('attaches the XRechnung with the PDF when it is asked for, and names both files for the log', async () => {
+    const inv = await issuedInvoice();
+    const mail = { to: 'einkauf@kunde.example', subject: 'Rechnung', body: 'Text' };
+    const r = await mailFile(sourceInvoice(inv.id), mail, sendCtx(), true);
+    if (!r.ok) throw new Error(r.failure);
+    const text = new TextDecoder().decode(r.bytes);
+    expect(text).toMatch(/Content-Type: application\/pdf; name="Rechnung_RE-2026-0001[^"]*\.pdf"/);
+    expect(text).toMatch(/Content-Type: application\/xml; name="Rechnung_RE-2026-0001[^"]*\.xml"/);
+    expect(r.files).toEqual([inv.issued?.pdf, inv.issued?.xml]);
+    const without = await mailFile(sourceInvoice(inv.id), mail, sendCtx());
+    expect(without.ok && without.files).toEqual([inv.issued?.pdf]);
+  });
+
+  it('offers the XRechnung of an invoice, chosen for a company and not for a private person', async () => {
+    const inv = await issuedInvoice();
+    const choice = (kind: 'company' | 'person') => {
+      const issued = { ...inv.issued!, snapshot: { ...inv.issued!.snapshot, customer: { ...inv.issued!.snapshot.customer, kind } } };
+      return xmlChoice(sourceInvoice(inv.id), new Map([[inv.id, { ...inv, issued }]]));
+    };
+    expect(choice('company')).toEqual({ available: true, attach: true });
+    expect(choice('person')).toEqual({ available: true, attach: false });
+    expect(xmlChoice(sourceInvoice(inv.id), new Map([[inv.id, { ...inv, issued: { ...inv.issued!, xml: null } }]]))).toEqual({ available: false, attach: false });
   });
 
   it('is refused for a draft: a draft is not a document that went out', async () => {

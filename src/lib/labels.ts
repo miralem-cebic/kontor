@@ -12,6 +12,7 @@ import { MAX_LOGO_BYTES, MAX_LOGO_PIXELS, MAX_LOGO_SIDE, type LogoProblem, type 
 import type { Discount } from '../domain/discount';
 import { DOCUMENT_LIMITS } from '../domain/document';
 import { formatIban } from '../domain/iban';
+import type { EInvoiceProblem } from '../domain/einvoice/fromInvoice';
 import type { IssueProblem, TaxTreatment, TaxTreatmentHint } from '../domain/invoice';
 import { formatCents, formatRate } from '../domain/money';
 import type { PaymentState } from '../domain/payment';
@@ -115,6 +116,8 @@ const INTEGRITY_KEY: Record<IntegrityFinding['kind'], MessageKey> = {
   recordMissing: 'integrity.recordMissing',
   pdfMissing: 'integrity.pdfMissing',
   pdfChanged: 'integrity.pdfChanged',
+  xmlMissing: 'integrity.xmlMissing',
+  xmlChanged: 'integrity.xmlChanged',
   fileUnowned: 'integrity.fileUnowned',
   auditFileUnknown: 'integrity.auditFileUnknown',
   auditLineUnreadable: 'integrity.auditLineUnreadable',
@@ -250,6 +253,19 @@ const ISSUE_PROBLEM_KEY: Record<IssueProblem, MessageKey> = {
   smallBusinessLimit: 'smallBusiness.issueLimit',
   smallBusinessPreviousYear: 'smallBusiness.issuePreviousYear',
 };
+
+const E_INVOICE_PROBLEM_KEY: Record<EInvoiceProblem, MessageKey> = {
+  zeroRate: 'eInvoice.zeroRate',
+  customerAddress: 'eInvoice.customerAddress',
+  customerVatId: 'eInvoice.customerVatId',
+  leitwegId: 'eInvoice.leitwegId',
+  customerEmail: 'eInvoice.customerEmail',
+  buyerReference: 'eInvoice.buyerReference',
+  ownEmail: 'eInvoice.ownEmail',
+  ownPhone: 'eInvoice.ownPhone',
+};
+
+export const eInvoiceProblemText = (p: EInvoiceProblem): string => t(E_INVOICE_PROBLEM_KEY[p]);
 
 /** `values` fill the placeholders of the small business texts: the crossing `date` and the `limit` of the previous year */
 export const issueProblemText = (p: IssueProblem, values?: Record<string, string | number>): string => t(ISSUE_PROBLEM_KEY[p], values);

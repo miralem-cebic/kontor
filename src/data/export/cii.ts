@@ -5,7 +5,7 @@
 
 import type { AccountDetails } from '../../domain/bankAccount';
 import type { Address } from '../../domain/check';
-import type { Buyer, DocumentAllowance, EInvoice, EInvoiceLine, ElectronicAddress, PercentOfBase, Seller } from '../../domain/einvoice/model';
+import type { Buyer, EInvoice, EInvoiceLine, ElectronicAddress, Reduction, Seller, VatCategory } from '../../domain/einvoice/model';
 import { toDecimalString, toPercentString, toQuantityString, type BasisPoints } from '../../domain/money';
 import { escapeXml } from '../import/xml';
 
@@ -18,6 +18,8 @@ const BILLING_PROCESS = 'urn:fdc:peppol.eu:2017:poacc:billing:01:1.0';
 const CODE = {
   /** UNTDID 1001: commercial invoice */
   invoice: '380',
+  /** UNTDID 1001: corrected invoice, for a cancellation with the opposite amounts */
+  correctedInvoice: '384',
   /** UNTDID 1001: invoicing data sheet, which marks the identifier of the invoiced object (BT-18) */
   invoicedObject: '130',
   /** UNTDID 4461: SEPA credit transfer */
@@ -26,8 +28,6 @@ const CODE = {
   onlinePayment: '68',
   /** UNTDID 5189: discount */
   discount: '95',
-  /** UNTDID 5305: standard rate, for every rate above 0 % */
-  standardRate: 'S',
   /** The date format YYYYMMDD */
   date: '102',
 } as const;
@@ -35,6 +35,7 @@ const CODE = {
 const NAMESPACES = [
   ['rsm', 'urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100'],
   ['ram', 'urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100'],
+  ['qdt', 'urn:un:unece:uncefact:data:standard:QualifiedDataType:100'],
   ['udt', 'urn:un:unece:uncefact:data:standard:UnqualifiedDataType:100'],
 ] as const;
 
@@ -47,7 +48,8 @@ const node = (name: string, ...children: string[]): string => {
 };
 const all = <T>(items: readonly T[], write: (item: T) => string): string => items.map(write).join('');
 
-const date = (name: string, iso: string): string => node(name, leaf('udt:DateTimeString', iso.replaceAll('-', ''), ` format="${CODE.date}"`));
+const compactDate = (iso: string): string => iso.replaceAll('-', '');
+const date = (name: string, iso: string): string => node(name, leaf('udt:DateTimeString', compactDate(iso), ` format="${CODE.date}"`));
 
 /** The XRechnung as an XML document */
 export function toCii(e: EInvoice): string {
@@ -60,34 +62,50 @@ export function toCii(e: EInvoice): string {
     node(
       'rsm:ExchangedDocument',
       leaf('ram:ID', e.number),
-      leaf('ram:TypeCode', CODE.invoice),
+      leaf('ram:TypeCode', e.precedingInvoice ? CODE.correctedInvoice : CODE.invoice),
       date('ram:IssueDateTime', e.date),
       all(e.notes, (n) => node('ram:IncludedNote', leaf('ram:Content', n))),
     ),
-    node('rsm:SupplyChainTradeTransaction', all(e.lines, (l) => line(l, e.discountReason)), agreement(e), delivery(e), settlement(e)),
+    node('rsm:SupplyChainTradeTransaction', all(e.lines, (l) => line(l, e)), agreement(e), delivery(e), settlement(e)),
   ].join('');
   const namespaces = NAMESPACES.map(([prefix, uri]) => ` xmlns:${prefix}="${uri}"`).join('');
   return `<?xml version="1.0" encoding="UTF-8"?>\n<rsm:CrossIndustryInvoice${namespaces}>${body}</rsm:CrossIndustryInvoice>\n`;
 }
 
-/** The VAT category of a line, a discount or a part of the totals */
-const tax = (name: string, rate: BasisPoints, calculated = '', basis = ''): string =>
-  node(name, calculated, leaf('ram:TypeCode', 'VAT'), basis, leaf('ram:CategoryCode', CODE.standardRate), leaf('ram:RateApplicablePercent', toPercentString(rate)));
+/** The rate; a supply outside the scope of VAT has none on its lines and discounts (BR-O-05) */
+const rateOf = (category: VatCategory, rate: BasisPoints): string => (category.code === 'O' ? '' : toPercentString(rate));
 
-function allowance(a: { charge: boolean; amount: DocumentAllowance['amount']; percent: PercentOfBase | null }, reason: string, category = ''): string {
-  return node(
+/** The VAT category of a line, or of a discount of the document */
+const lineTax = (name: string, category: VatCategory, rate: BasisPoints): string =>
+  node(name, leaf('ram:TypeCode', 'VAT'), leaf('ram:CategoryCode', category.code), leaf('ram:RateApplicablePercent', rateOf(category, rate)));
+
+/** The VAT of one rate in the totals (BG-23), with the reason when none is charged */
+const vatBreakdown = (v: EInvoice['vat'][number], category: VatCategory): string =>
+  node(
+    'ram:ApplicableTradeTax',
+    leaf('ram:CalculatedAmount', toDecimalString(v.tax)),
+    leaf('ram:TypeCode', 'VAT'),
+    leaf('ram:ExemptionReason', category.reason),
+    leaf('ram:BasisAmount', toDecimalString(v.taxable)),
+    leaf('ram:CategoryCode', category.code),
+    leaf('ram:ExemptionReasonCode', category.reasonCode),
+    // always there (BR-DE-14), also outside the scope of VAT
+    leaf('ram:RateApplicablePercent', toPercentString(v.rate)),
+  );
+
+const reduction = (r: Reduction, reason: string, category = ''): string =>
+  node(
     'ram:SpecifiedTradeAllowanceCharge',
-    node('ram:ChargeIndicator', leaf('udt:Indicator', String(a.charge))),
-    a.percent ? leaf('ram:CalculationPercent', toPercentString(a.percent.rate)) + leaf('ram:BasisAmount', toDecimalString(a.percent.base)) : '',
-    leaf('ram:ActualAmount', toDecimalString(a.amount)),
+    node('ram:ChargeIndicator', leaf('udt:Indicator', String(r.charge))),
+    r.percent ? leaf('ram:CalculationPercent', toPercentString(r.percent.rate)) + leaf('ram:BasisAmount', toDecimalString(r.percent.base)) : '',
+    leaf('ram:ActualAmount', toDecimalString(r.amount)),
     // the code list of charges has no code for a discount, so a charge gives only the text
-    a.charge ? '' : leaf('ram:ReasonCode', CODE.discount),
+    r.charge ? '' : leaf('ram:ReasonCode', CODE.discount),
     leaf('ram:Reason', reason),
     category,
   );
-}
 
-const line = (l: EInvoiceLine, discountReason: string): string =>
+const line = (l: EInvoiceLine, e: EInvoice): string =>
   node(
     'ram:IncludedSupplyChainTradeLineItem',
     node('ram:AssociatedDocumentLineDocument', leaf('ram:LineID', l.id)),
@@ -96,8 +114,8 @@ const line = (l: EInvoiceLine, discountReason: string): string =>
     node('ram:SpecifiedLineTradeDelivery', leaf('ram:BilledQuantity', toQuantityString(l.quantity), ` unitCode="${l.unit}"`)),
     node(
       'ram:SpecifiedLineTradeSettlement',
-      tax('ram:ApplicableTradeTax', l.rate),
-      l.discount ? allowance(l.discount, discountReason) : '',
+      lineTax('ram:ApplicableTradeTax', e.vatCategory, l.rate),
+      l.discount ? reduction(l.discount, e.discountReason) : '',
       node('ram:SpecifiedTradeSettlementLineMonetarySummation', leaf('ram:LineTotalAmount', toDecimalString(l.net))),
     ),
   );
@@ -151,7 +169,10 @@ const agreement = (e: EInvoice): string =>
 
 /** The group is required by the schema, also when there is nothing to say in it (a period of service is in the settlement) */
 function delivery(e: EInvoice): string {
-  const content = node('ram:ShipToTradeParty', leaf('ram:Name', e.deliverTo)) + (e.service.kind === 'date' ? node('ram:ActualDeliverySupplyChainEvent', date('ram:OccurrenceDateTime', e.service.date)) : '');
+  const { name, address: place } = e.deliverTo;
+  const content =
+    node('ram:ShipToTradeParty', leaf('ram:Name', name), place ? address(place) : '') +
+    (e.service.kind === 'date' ? node('ram:ActualDeliverySupplyChainEvent', date('ram:OccurrenceDateTime', e.service.date)) : '');
   return `<ram:ApplicableHeaderTradeDelivery>${content}</ram:ApplicableHeaderTradeDelivery>`;
 }
 
@@ -176,17 +197,25 @@ const settlement = (e: EInvoice): string =>
     leaf('ram:PaymentReference', e.number),
     leaf('ram:InvoiceCurrencyCode', 'EUR'),
     paymentMeans(e.account),
-    all(e.vat, (v) => tax('ram:ApplicableTradeTax', v.rate, leaf('ram:CalculatedAmount', toDecimalString(v.tax)), leaf('ram:BasisAmount', toDecimalString(v.taxable)))),
+    all(e.vat, (v) => vatBreakdown(v, e.vatCategory)),
     e.service.kind === 'period' ? node('ram:BillingSpecifiedPeriod', date('ram:StartDateTime', e.service.start), date('ram:EndDateTime', e.service.end)) : '',
-    all(e.allowances, (a) => allowance({ ...a, charge: false }, e.discountReason, tax('ram:CategoryTradeTax', a.rate))),
-    node('ram:SpecifiedTradePaymentTerms', date('ram:DueDateDateTime', e.dueDate)),
+    all(e.allowances, (a) => reduction(a, e.discountReason, lineTax('ram:CategoryTradeTax', e.vatCategory, a.rate))),
+    e.dueDate ? node('ram:SpecifiedTradePaymentTerms', date('ram:DueDateDateTime', e.dueDate)) : '',
     node(
       'ram:SpecifiedTradeSettlementHeaderMonetarySummation',
       leaf('ram:LineTotalAmount', toDecimalString(e.totals.lines)),
-      e.allowances.length > 0 ? leaf('ram:AllowanceTotalAmount', toDecimalString(e.totals.allowances)) : '',
+      e.totals.charges > 0 ? leaf('ram:ChargeTotalAmount', toDecimalString(e.totals.charges)) : '',
+      e.totals.allowances > 0 ? leaf('ram:AllowanceTotalAmount', toDecimalString(e.totals.allowances)) : '',
       leaf('ram:TaxBasisTotalAmount', toDecimalString(e.totals.net)),
       leaf('ram:TaxTotalAmount', toDecimalString(e.totals.tax), ' currencyID="EUR"'),
       leaf('ram:GrandTotalAmount', toDecimalString(e.totals.gross)),
       leaf('ram:DuePayableAmount', toDecimalString(e.totals.gross)),
     ),
+    e.precedingInvoice
+      ? node(
+          'ram:InvoiceReferencedDocument',
+          leaf('ram:IssuerAssignedID', e.precedingInvoice.number),
+          node('ram:FormattedIssueDateTime', leaf('qdt:DateTimeString', compactDate(e.precedingInvoice.date), ` format="${CODE.date}"`)),
+        )
+      : '',
   );

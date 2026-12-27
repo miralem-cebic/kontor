@@ -8,6 +8,7 @@ import { byContactName } from '../../domain/contact';
 import { isIsoDate, isoDateOf } from '../../domain/dates';
 import { taxParams } from '../../domain/tax/params';
 import { draftTotals, hasNegativeRate, type LineFieldPath } from '../../domain/document';
+import { eInvoiceProblems, type EInvoiceProblem } from '../../domain/einvoice/fromInvoice';
 import {
   byInvoiceDate,
   customerDefaults,
@@ -38,7 +39,7 @@ import { issueInvoice } from '../../app/issue';
 import { filterCounts, inFilter, invoiceRows, rowMatches, type PaymentStatus, type StatusFilter } from '../../app/invoiceList';
 import { companyTurnoverEntries } from '../../app/overview';
 import { currentLang, t, type MessageKey } from '../../i18n';
-import { accountDetail, accountName, fieldError, issueFailureText, issueProblemText, problemText, taxTreatmentHintText, taxTreatmentText } from '../../lib/labels';
+import { accountDetail, accountName, fieldError, issueFailureText, issueProblemText, eInvoiceProblemText, problemText, taxTreatmentHintText, taxTreatmentText } from '../../lib/labels';
 import { addInvoice, deleteDocument, showToast, updateInvoice, useApp } from '../../store/appStore';
 import { customerOptions, focusFirstError, formatDate, useSmallBusiness } from '../documents/common';
 import { DocumentDiscount, LinesEditor, newLineKey, Totals } from '../documents/LinesEditor';
@@ -303,6 +304,10 @@ function InvoiceEditor({ company, invoice, quote, copyOf, start, onDone }: Edito
     organiserActive: !draft.organiserId || (!!organiser && !organiser.deletedAt),
     smallBusinessRefusal: refusal,
   });
+  // what keeps the invoice from being an XRechnung as well; it can be issued without one
+  const eProblems = customer
+    ? eInvoiceProblems({ content: { taxTreatment: treatment, leitwegId: draft.leitwegId.trim(), orderReference: draft.orderReference.trim(), lines: draft.lines }, company, customer })
+    : [];
   const due = draftDueDate(draft);
   // a small business has no VAT to explain; the hint is for a service not taxable in Germany
   const treatmentHint = smallBusiness && treatment === 'standard' ? null : taxTreatmentHint(treatment, customer?.address?.country ?? null);
@@ -572,6 +577,7 @@ function InvoiceEditor({ company, invoice, quote, copyOf, start, onDone }: Edito
                     {t('invoices.ready')}
                   </li>
                 </ul>
+                <EInvoiceNote problems={eProblems} />
                 {invoice ? <IssueAction prepare={() => store()?.id ?? null} /> : <p className="f-hint">{t('invoices.issueSaveFirst')}</p>}
               </>
             ) : (
@@ -620,6 +626,23 @@ function InvoiceEditor({ company, invoice, quote, copyOf, start, onDone }: Edito
         </form>
       </div>
     </div>
+  );
+}
+
+/** Whether issuing makes an XRechnung as well, or what is missing for it */
+function EInvoiceNote({ problems }: { problems: readonly EInvoiceProblem[] }) {
+  if (problems.length === 0) return <p className="f-hint">{t('eInvoice.ready')}</p>;
+  return (
+    <>
+      <p className="f-hint" id="e-invoice-missing">
+        {t('eInvoice.missing')}
+      </p>
+      <ul className="f-hint" aria-labelledby="e-invoice-missing">
+        {problems.map((p) => (
+          <li key={p}>{eInvoiceProblemText(p)}</li>
+        ))}
+      </ul>
+    </>
   );
 }
 

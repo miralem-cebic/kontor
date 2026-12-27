@@ -167,7 +167,13 @@ export interface InvoiceParties {
   organiserId: string | null;
 }
 
-/** An issued invoice: its number, the time it was issued, the snapshot and the PDF in documents/issued/ with its SHA-256 */
+/** A file written when a document was issued, in documents/issued/ or documents/quotes/, with its SHA-256 */
+export interface IssuedFileRef {
+  file: string;
+  sha256: string;
+}
+
+/** An issued invoice: its number, the time it was issued, the snapshot and its files with their SHA-256 */
 export interface IssuedInfo {
   number: string;
   /** The counter behind the number and its key: the year, or "all" when the pattern has no year */
@@ -175,7 +181,12 @@ export interface IssuedInfo {
   counterKey: string;
   issuedAt: string;
   snapshot: IssueSnapshot;
-  pdf: { file: string; sha256: string };
+  pdf: IssuedFileRef;
+  /**
+   * The XRechnung (ADR 0005); null when the invoice could not be one (`eInvoiceProblems`), when it was issued before
+   * kontor made them, and always for a quote
+   */
+  xml: IssuedFileRef | null;
   /**
    * The SHA-256 of the record as written on issue (data/integrity.ts, ADR 0009), checked whenever the folder is read;
    * null for a document issued before the record had a hash

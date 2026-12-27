@@ -65,7 +65,7 @@ The invoice PDF of Phase 1 uses `@cantoo/fontkit` instead of `@pdf-lib/fontkit`.
 
 ## Update (27 December 2026): the first XRechnung
 
-The mapping (`src/domain/einvoice/`) and the CII serializer exist for invoices that charge VAT. Decided while building it:
+The mapping (`src/domain/einvoice/`) and the CII serializer exist, and issuing writes the XRechnung beside the PDF. Decided while building it:
 
 - **The XML is written as text, not with DOM APIs.** The same invoice then always gives the same bytes, which the SHA-256 in the record needs, and the unit tests run without a DOM. Texts go through `escapeXml`. The serializer is `src/data/export/cii.ts`, next to the other file formats.
 - **The KoSIT validator runs outside `verify`** (`npm run test:einvoice`, CI job `einvoice`), because it needs Java and a download. The bundle is pinned by version and SHA-256 in `scripts/fetch-kosit.mjs`. A case passes only without any finding, warnings included, and two broken invoices have to be refused.
@@ -73,3 +73,7 @@ The mapping (`src/domain/einvoice/`) and the CII serializer exist for invoices t
 - **A seller without a VAT ID** is identified by the tax number in BT-29 as well: BR-CO-26 requires BT-29, BT-30 or BT-31, and the tax number in BT-32 does not count.
 - **The buyer reference (BT-10)**, which XRechnung always requires, is the Leitweg-ID, otherwise the order number, otherwise the customer number.
 - **A discount on a deduction line** is a charge (BG-28), because it lowers the deduction and allowances are not negative.
+- **Every invoice that can be an XRechnung gets one on issue**, without a setting. An e-invoice that is sent has to be kept, so what is downloaded or sent is the file written then, never one made later. Missing data does not keep an invoice from being issued: it then has only its PDF (`issued.xml` is `null`), and the form says so before.
+- **One VAT category per invoice**, from its tax treatment: S, E (§ 19 UStG), AE, K or O, with the note of the PDF as the reason. For O the VAT IDs are left out (BR-O-02).
+- **An intra-community supply is delivered to the address of the customer** (BG-15, required by BR-IC-12), because kontor records no other place as an address.
+- **A cancellation is a corrected invoice** (type 384) with the opposite amounts and a reference to the invoice, like its PDF, and not a credit note (381) with positive amounts. It has no due date.

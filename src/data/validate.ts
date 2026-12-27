@@ -27,7 +27,7 @@ import { CONTACT_LIMITS, DOCUMENT_LANGUAGES, type ContactKind, type ContactRoles
 import { isIsoDate, isTimeOfDay } from '../domain/dates';
 import { DOCUMENT_LIMITS, documentTotals, lineNetInRange, type DocumentLine } from '../domain/document';
 import { NO_DISCOUNT, type Discount } from '../domain/discount';
-import { INVOICE_LIMITS, TAX_TREATMENTS, type IssuedInfo, type IssueSnapshot, type ServicePeriod, type ServiceTime, type TaxTreatment } from '../domain/invoice';
+import { INVOICE_LIMITS, TAX_TREATMENTS, type IssuedFileRef, type IssuedInfo, type IssueSnapshot, type ServicePeriod, type ServiceTime, type TaxTreatment } from '../domain/invoice';
 import { EXPENSE_LIMITS, EXPENSE_TAX_TREATMENTS } from '../domain/expense';
 import { isHttpsUrl } from '../domain/links';
 import { PAYOUT_LIMITS, PAYOUT_TAX_TREATMENTS } from '../domain/payout';
@@ -431,7 +431,9 @@ const snapshot = objectOf<IssueSnapshot>({
   organiser: nullable(objectOf(contactProfileShape)),
 });
 
-/** The PDF of an issued invoice or a finalized quote is named after its number, so a file name from another device cannot point elsewhere */
+const issuedFileRef = objectOf<IssuedFileRef>({ file: text(100), sha256 });
+
+/** The files of an issued invoice or a finalized quote are named after its number, so a file name from another device cannot point elsewhere */
 const issued: Check<IssuedInfo> = (v, path) => {
   const info = objectOf<IssuedInfo>({
     number: documentNumber,
@@ -439,10 +441,12 @@ const issued: Check<IssuedInfo> = (v, path) => {
     counterKey,
     issuedAt: dateTime,
     snapshot,
-    pdf: objectOf({ file: text(100), sha256 }),
+    pdf: issuedFileRef,
+    xml: nullable(issuedFileRef),
     recordSha256: nullable(sha256),
   })(v, path);
-  return info.pdf.file === `${info.number}.pdf` ? info : fail(`${path}.pdf.file`, 'does not match the number');
+  if (info.pdf.file !== `${info.number}.pdf`) return fail(`${path}.pdf.file`, 'does not match the number');
+  return info.xml && info.xml.file !== `${info.number}.xml` ? fail(`${path}.xml.file`, 'does not match the number') : info;
 };
 
 const revisedQuote = objectOf<RevisedQuote>({ id: documentId, number: documentNumber, date: isoDate, firstNumber: documentNumber, version: int(2, 999) });
@@ -469,6 +473,7 @@ const quoteFields = objectOf<QuoteFile>({
 /** A finalized version has the first number of the quote with its version as a suffix */
 const quoteFile: Check<QuoteFile> = (v, path) => {
   const q = documentDiscountFits(quoteFields(v, path), path);
+  if (q.issued?.xml) return fail(`${path}.issued.xml`, 'a quote has no e-invoice');
   return q.revises && q.issued && q.issued.number !== versionNumber(q.revises.firstNumber, q.revises.version) ? fail(`${path}.issued.number`, 'does not match the version') : q;
 };
 

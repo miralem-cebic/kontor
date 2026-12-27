@@ -530,7 +530,7 @@ describe('the audit log (#73)', () => {
     payment: { id: brandId<'PaymentId'>(`p${n}`), date: '2026-10-01', amount: cents(100 * n) },
   });
   const lines = async (month: string) => (await text(await root.getDirectoryHandle('audit'), `${month}.jsonl`)).trimEnd().split('\n');
-  const check = async () => integrityFindings({ documents: [], changed: [], unreadable: [], issuedFiles: { invoice: [], quote: [] }, reservations: { invoice: [], quote: [] }, audit: must(await repo.readAuditLog()), pdfSha256: null });
+  const check = async () => integrityFindings({ documents: [], changed: [], unreadable: [], issuedFiles: { invoice: [], quote: [] }, reservations: { invoice: [], quote: [] }, audit: must(await repo.readAuditLog()), fileSha256: null });
 
   it('chains every line to the line before it, across the month files', async () => {
     must(await repo.appendAudit('2026-10', entry(1)));

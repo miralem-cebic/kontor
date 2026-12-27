@@ -17,7 +17,7 @@ export interface ElectronicAddress {
 
 /** The seller (BG-4) */
 export interface Seller {
-  /** BT-29: the tax number of a seller without a VAT ID, because one of BT-29, BT-30 and BT-31 is required (BR-CO-26) */
+  /** BT-29: the tax number of a seller without a VAT ID, or whose VAT ID must not be named: one of BT-29, BT-30 and BT-31 is required (BR-CO-26) */
   id: string;
   /** BT-27: the person who runs the business; kontor is for sole proprietors only */
   name: string;
@@ -58,15 +58,33 @@ export interface PercentOfBase {
   base: Cents;
 }
 
-/** The discount of a line (BG-27). On a deduction it raises the (negative) amount of the line, so it is a charge (BG-28). */
-export interface LineDiscount {
+/** A discount of a line (BG-27) or of the document (BG-20); a charge (BG-28, BG-21) when it raises a negative amount */
+export interface Reduction {
   charge: boolean;
-  /** BT-136 or BT-141, never negative */
+  /** BT-136 or BT-141, BT-92 or BT-99; never negative */
   amount: Cents;
   percent: PercentOfBase | null;
 }
 
-/** An invoice line (BG-25); its VAT category (BT-151) is "S", the standard rate category, also for 7 % */
+/** The VAT category of the whole invoice (BT-151, BT-118): kontor has one tax treatment per invoice */
+export interface VatCategory {
+  /** UNTDID 5305: S (any rate above 0 %), E (exempt), AE (reverse charge), K (intra-community supply), O (outside the scope) */
+  code: 'S' | 'E' | 'AE' | 'K' | 'O';
+  /** BT-120; empty for S */
+  reason: string;
+  /** BT-121; empty when the list of codes (VATEX) has none */
+  reasonCode: string;
+}
+
+/** The invoice a cancellation cancels (BG-3) */
+export interface PrecedingInvoice {
+  /** BT-25 */
+  number: string;
+  /** BT-26 */
+  date: string;
+}
+
+/** An invoice line (BG-25) */
 export interface EInvoiceLine {
   /** BT-126 */
   id: string;
@@ -79,18 +97,15 @@ export interface EInvoiceLine {
   unit: UnitCode;
   /** BT-146 */
   unitPrice: Cents;
-  discount: LineDiscount | null;
+  discount: Reduction | null;
   /** BT-131: after the discount */
   net: Cents;
-  /** BT-152 */
+  /** BT-152: 0 when the invoice charges no VAT */
   rate: BasisPoints;
 }
 
 /** The part of the discount of the whole document that falls on one VAT rate (BG-20) */
-export interface DocumentAllowance {
-  /** BT-92 */
-  amount: Cents;
-  percent: PercentOfBase | null;
+export interface DocumentAllowance extends Reduction {
   /** BT-96 */
   rate: BasisPoints;
 }
@@ -100,8 +115,10 @@ export interface EInvoice {
   number: string;
   /** BT-2, YYYY-MM-DD */
   date: string;
-  /** BT-9 */
-  dueDate: string;
+  /** Null for an invoice; for a cancellation, which is a corrected invoice (BT-3) */
+  precedingInvoice: PrecedingInvoice | null;
+  /** BT-9; null when there is nothing to pay */
+  dueDate: string | null;
   /** BT-10: required by BR-DE-15 */
   buyerReference: string;
   /** BT-13 */
@@ -112,18 +129,19 @@ export interface EInvoice {
   notes: readonly string[];
   seller: Seller;
   buyer: Buyer;
-  /** BT-70: the participant of an event (ADR 0008) */
-  deliverTo: string;
+  /** BT-70: the participant of an event (ADR 0008); BG-15 only for an intra-community supply */
+  deliverTo: { name: string; address: Address | null };
   /** BT-72, or BT-73 and BT-74 */
   service: ServicePeriod;
   /** BG-16 */
   account: AccountDetails;
   /** The reason of every discount (BT-139, BT-97), in the language of the invoice */
   discountReason: string;
+  vatCategory: VatCategory;
   lines: readonly EInvoiceLine[];
   allowances: readonly DocumentAllowance[];
   /** The VAT per rate (BG-23), ascending by rate */
   vat: readonly { rate: BasisPoints; taxable: Cents; tax: Cents }[];
-  /** BT-106, BT-107, BT-109, BT-110 and BT-112. Nothing is paid when an invoice is issued, so BT-115 is the gross amount. */
-  totals: { lines: Cents; allowances: Cents; net: Cents; tax: Cents; gross: Cents };
+  /** BT-106, BT-107, BT-108, BT-109, BT-110 and BT-112. Nothing is paid when an invoice is issued, so BT-115 is the gross amount. */
+  totals: { lines: Cents; allowances: Cents; charges: Cents; net: Cents; tax: Cents; gross: Cents };
 }

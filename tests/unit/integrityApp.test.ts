@@ -59,6 +59,12 @@ describe('checkFolder', () => {
     expect(must(await checkFolder(repo, records(), true))).toEqual([{ kind: 'pdfChanged', documentId: inv.id, number: 'RE-2026-0001', file: 'documents/issued/RE-2026-0001.pdf' }]);
   });
 
+  it('a replaced XML is found when the files are read', async () => {
+    const inv = await issued();
+    ((await (await issuedDir()).getFileHandle('RE-2026-0001.xml')) as MemFile).content = new Blob(['<other/>']);
+    expect(must(await checkFolder(repo, records(), true))).toEqual([{ kind: 'xmlChanged', documentId: inv.id, number: 'RE-2026-0001', file: 'documents/issued/RE-2026-0001.xml' }]);
+  });
+
   it('finds a changed record, a deleted PDF, a stranger in documents/issued/, an edited line of the log and a conflict copy', async () => {
     const first = await issued();
     await issued();

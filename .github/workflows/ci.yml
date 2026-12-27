@@ -1,6 +1,6 @@
 # Continuous integration for pull requests and the main branch.
 # Required status checks of the ruleset "main": pr-title, markdown-lint, e2e, build / package (job "build" calling
-# build.yml) and conformance / check (job "check" of the baseline workflow). "docker" is not required. Renaming one
+# build.yml) and conformance / check (job "check" of the baseline workflow). "docker" and "einvoice" are not required. Renaming one
 # of these jobs leaves pull requests waiting for the old name: change the ruleset together with the job, see
 # "Repository settings" in CONTRIBUTING.md.
 name: CI
@@ -73,6 +73,26 @@ jobs:
           name: playwright-traces
           path: test-results/
           retention-days: 7
+
+  # The XRechnung of every fixture against the official validator of KoSIT (ADR 0005). Not a required check. The runner
+  # image ships Java and unzip; the bundle comes from KoSIT and its SHA-256 is checked (scripts/fetch-kosit.mjs).
+  einvoice:
+    name: einvoice
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+
+      - name: Validate the e-invoices
+        run: |
+          npm ci --ignore-scripts
+          npm run test:einvoice
 
   build:
     name: build

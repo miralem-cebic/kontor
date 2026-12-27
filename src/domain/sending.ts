@@ -99,7 +99,7 @@ export interface EmlOptions {
   to: string;
   subject: string;
   body: string;
-  attachment: MailAttachment;
+  attachments: readonly MailAttachment[];
   /** The date header of the draft */
   date: Date;
   /** Separates the parts; random per mail, made by the caller, letters, digits and "-" only */
@@ -107,12 +107,11 @@ export interface EmlOptions {
 }
 
 /**
- * The mail as a .eml file: a multipart message with the text (base64, UTF-8) and the attachment (base64), in CRLF lines.
+ * The mail as a .eml file: a multipart message with the text (base64, UTF-8) and the attachments (base64), in CRLF lines.
  * X-Unsent: 1 marks it as a draft, which Outlook and Thunderbird open without sending it.
  */
 export function buildEml(o: EmlOptions): Uint8Array {
   if (!/^[A-Za-z0-9-]{8,70}$/.test(o.boundary)) throw new Error('A MIME boundary is letters, digits and "-" only');
-  const name = asciiName(o.attachment.name);
   const lines = [
     'X-Unsent: 1',
     `To: ${headerText(o.to)}`,
@@ -126,12 +125,17 @@ export function buildEml(o: EmlOptions): Uint8Array {
     'Content-Transfer-Encoding: base64',
     '',
     ...wrap(base64(new TextEncoder().encode(o.body.replace(/\r?\n/g, '\r\n')))),
-    `--${o.boundary}`,
-    `Content-Type: ${o.attachment.type}; name="${name}"`,
-    `Content-Disposition: attachment; filename="${name}"; filename*=UTF-8''${rfc5987(o.attachment.name)}`,
-    'Content-Transfer-Encoding: base64',
-    '',
-    ...wrap(base64(o.attachment.data)),
+    ...o.attachments.flatMap((a) => {
+      const name = asciiName(a.name);
+      return [
+        `--${o.boundary}`,
+        `Content-Type: ${a.type}; name="${name}"`,
+        `Content-Disposition: attachment; filename="${name}"; filename*=UTF-8''${rfc5987(a.name)}`,
+        'Content-Transfer-Encoding: base64',
+        '',
+        ...wrap(base64(a.data)),
+      ];
+    }),
     `--${o.boundary}--`,
     '',
   ];

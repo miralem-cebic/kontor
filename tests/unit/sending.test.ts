@@ -36,7 +36,7 @@ const eml = (over: Partial<Parameters<typeof buildEml>[0]> = {}) =>
       to: 'einkauf@kunde.example',
       subject: 'Rechnung RE-2026-0001',
       body: 'Sehr geehrte Damen und Herren,\r\nvielen Dank.',
-      attachment: { name: 'Rechnung_RE-2026-0001.pdf', type: 'application/pdf', data: PDF },
+      attachments: [{ name: 'Rechnung_RE-2026-0001.pdf', type: 'application/pdf', data: PDF }],
       date: new Date('2026-11-02T09:00:00Z'),
       boundary: BOUNDARY,
       ...over,
@@ -139,7 +139,7 @@ describe('buildEml', () => {
   });
 
   it('wraps the base64 lines at 76 characters', () => {
-    const text = eml({ attachment: { name: 'gross.pdf', type: 'application/pdf', data: new Uint8Array(500).fill(7) } });
+    const text = eml({ attachments: [{ name: 'gross.pdf', type: 'application/pdf', data: new Uint8Array(500).fill(7) }] });
     const lines = text.split('\r\n').filter((l) => /^[A-Za-z0-9+/=]+$/.test(l) && l.length > 20);
     expect(lines.length).toBeGreaterThan(1);
     for (const line of lines) expect(line.length).toBeLessThanOrEqual(76);
@@ -160,7 +160,7 @@ describe('buildEml', () => {
   });
 
   it('names an attachment with umlauts in ASCII and as UTF-8 (RFC 2231), so the name survives', () => {
-    const text = eml({ attachment: { name: 'Mahnung_Müller.pdf', type: 'application/pdf', data: PDF } });
+    const text = eml({ attachments: [{ name: 'Mahnung_Müller.pdf', type: 'application/pdf', data: PDF }] });
     const disposition = parts(text)[1]?.headers.split('\r\n').find((l) => l.startsWith('Content-Disposition')) ?? '';
     expect(disposition).toBe(`Content-Disposition: attachment; filename="Mahnung_M_ller.pdf"; filename*=UTF-8''Mahnung_M%C3%BCller.pdf`);
   });

@@ -1,7 +1,7 @@
 import type { AccountDetails } from '../domain/bankAccount';
 import type { CompanyProfile } from '../domain/company';
 import type { ContactProfile } from '../domain/contact';
-import { effectiveTaxTreatment, invoiceTotals, issueProblems, smallBusinessRefusalOf, type IssuedInfo, type IssueSnapshot } from '../domain/invoice';
+import { effectiveTaxTreatment, invoiceTotals, issueProblems, smallBusinessRefusalOf, type IssuedFileRef, type IssuedInfo, type IssueSnapshot } from '../domain/invoice';
 import { documentTotals } from '../domain/document';
 import { isoDateOf } from '../domain/dates';
 import { counterKey, nextCounter, numberFor } from '../domain/numbering';
@@ -33,12 +33,13 @@ import { sha256Hex } from '../lib/sha256';
 import { makeDocumentPdf, type LogoImage } from '../pdf/documentPdf';
 import { putIssuedDocument, useApp } from '../store/appStore';
 import { logoImage } from './documentPdf';
+import { makeXRechnung } from './eInvoice';
 import { companyTurnoverEntries } from './overview';
 import { flushWrites, openRepository } from './session';
 
 // Issuing an invoice (ADR 0004): the number is reserved in numbering/invoice.json and read back, the PDF is written
-// once to documents/issued/<number>.pdf, the invoice gets its number, the snapshot of the master data, the PDF's
-// SHA-256 and the hash of its own record (ADR 0009), and an entry with that hash and the totals is appended to
+// once to documents/issued/<number>.pdf and its XRechnung beside it as <number>.xml (ADR 0005), the invoice gets its number, the snapshot of the master data, the PDF's
+// SHA-256 (and that of the XML) and the hash of its own record (ADR 0009), and an entry with that hash and the totals is appended to
 // audit/<YYYY-MM>.jsonl. A second attempt after a failure in the middle finds its
 // own reservation and file and goes on with them, so a number is never given twice and never lost to this invoice.
 // Cancelling an issued invoice issues its cancellation invoice the same way. Finalizing a quote ("Angebot
@@ -47,7 +48,7 @@ import { flushWrites, openRepository } from './session';
 /**
  * `notReady`: the draft is incomplete (issueProblems, quoteProblems), or the invoice cannot be cancelled (not issued,
  * or a cancellation itself); `numberTaken`: the next number exists already, the range file fell behind;
- * `fileDiffers`: the PDF of the reserved number, left by an earlier attempt, is not what the document gives now
+ * `fileDiffers`: the PDF or XML of the reserved number, left by an earlier attempt, is not what the document gives now
  */
 export type IssueFailure = 'notReady' | 'numberTaken' | 'fileDiffers' | StorageErrorKind;
 
@@ -176,7 +177,7 @@ async function reserve(doc: DocumentFile, ctx: IssueContext): Promise<{ ok: true
   if (own) return { ok: true, reservation: own, files: listed.value };
 
   const { number, counter, key } = slot;
-  const taken = new Set([...issued.map((i) => i.number), ...numbering.reservations.map((r) => r.number), ...listed.value.map((f) => f.replace(/\.pdf$/, ''))]);
+  const taken = new Set([...issued.map((i) => i.number), ...numbering.reservations.map((r) => r.number), ...listed.value.map((f) => f.replace(/\.(pdf|xml)$/, ''))]);
   if (taken.has(number)) return fail('numberTaken');
 
   const reservation: Reservation = { number, counterKey: key, counter, documentId: doc.id, device: ctx.device, at: ctx.now.toISOString() };
@@ -271,7 +272,23 @@ function auditTotals(doc: DocumentFile, issued: IssuedInfo): AuditIssued['totals
 
 const sameBytes = (a: Uint8Array, b: Uint8Array): boolean => a.length === b.length && a.every((v, i) => v === b[i]);
 
-/** Reserves the number, writes the PDF, saves the document as issued and appends the audit entry */
+/**
+ * Writes a file of an issued document, or takes the one an earlier attempt wrote, if it has the same bytes. `files` are
+ * those of the range before this attempt.
+ */
+async function writeOnce(repo: Repository, range: NumberRange, files: readonly string[], file: string, bytes: Uint8Array): Promise<{ ok: true; ref: IssuedFileRef } | Failed> {
+  if (files.includes(file)) {
+    const existing = await repo.readIssuedFile(range, file);
+    if (!existing.ok) return fail(existing.error.kind);
+    if (!sameBytes(existing.value, bytes)) return fail('fileDiffers');
+  } else {
+    const written = await repo.writeIssuedFile(range, file, bytes);
+    if (!written.ok) return fail(written.error.kind);
+  }
+  return { ok: true, ref: { file, sha256: await sha256Hex(bytes.slice()) } };
+}
+
+/** Reserves the number, writes the PDF and the XRechnung, saves the document as issued and appends the audit entry */
 async function finalize<D extends DocumentFile>(doc: D, snapshot: IssueSnapshot, ctx: IssueContext): Promise<IssueResult<D>> {
   const range: NumberRange = doc.kind;
   const reserved = await reserve(doc, ctx);
@@ -289,19 +306,22 @@ async function finalize<D extends DocumentFile>(doc: D, snapshot: IssueSnapshot,
     ctx.logo,
     new Date(reserved.reservation.at),
   );
-  const bytes = pdf.bytes;
-  if (reserved.files.includes(file)) {
-    const existing = await ctx.repo.readIssuedFile(range, file);
-    if (!existing.ok) return fail(existing.error.kind);
-    if (!sameBytes(existing.value, bytes)) return fail('fileDiffers');
-  } else {
-    const written = await ctx.repo.writeIssuedFile(range, file, bytes);
-    if (!written.ok) return fail(written.error.kind);
-  }
-  const sha256 = await sha256Hex(bytes.slice());
+  const pdfRef = await writeOnce(ctx.repo, range, reserved.files, file, pdf.bytes);
+  if (!pdfRef.ok) return pdfRef;
+
+  // The XRechnung of the invoice, when it can be one (ADR 0005); it is made of the same record and snapshot, and what
+  // is said above about the PDF holds for it too.
+  const xmlFile = `${number}.xml`;
+  const xml = doc.kind === 'invoice' ? makeXRechnung(doc, { number, snapshot }) : null;
+  let xmlRef: IssuedFileRef | null = null;
+  if (xml?.ok) {
+    const written = await writeOnce(ctx.repo, range, reserved.files, xmlFile, xml.value);
+    if (!written.ok) return written;
+    xmlRef = written.ref;
+  } else if (reserved.files.includes(xmlFile)) return fail('fileDiffers');
 
   // the record gets the hash of itself as it is written; every load checks the file against it (ADR 0009)
-  const unhashed: IssuedInfo = { number, counter, counterKey: key, issuedAt: ctx.now.toISOString(), snapshot, pdf: { file, sha256 }, recordSha256: null };
+  const unhashed: IssuedInfo = { number, counter, counterKey: key, issuedAt: ctx.now.toISOString(), snapshot, pdf: pdfRef.ref, xml: xmlRef, recordSha256: null };
   const issued: IssuedInfo = { ...unhashed, recordSha256: recordSha256({ ...doc, issued: unhashed }) };
   const saved = await ctx.repo.saveDocument({ ...doc, issued });
   if (!saved.ok) return fail(saved.error.kind);
@@ -312,7 +332,7 @@ async function finalize<D extends DocumentFile>(doc: D, snapshot: IssueSnapshot,
   const at = ctx.now.toISOString();
   const audit = await ctx.repo.appendAudit(
     at.slice(0, 7),
-    auditEntry(doc, { at, documentId: doc.id, number, files: [{ file, sha256 }], device: ctx.device, recordSha256: written.recordSha256, totals: auditTotals(saved.value, written) }),
+    auditEntry(doc, { at, documentId: doc.id, number, files: xmlRef ? [pdfRef.ref, xmlRef] : [pdfRef.ref], device: ctx.device, recordSha256: written.recordSha256, totals: auditTotals(saved.value, written) }),
   );
   // the kind was checked above: the saved document is the issued `doc`
   return { ok: true, document: saved.value as D, auditWritten: audit.ok };

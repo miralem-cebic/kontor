@@ -3,6 +3,7 @@ import { Icon } from '../../components/Icon';
 import { dueDate, invoiceTotals, vatNote, type IssuedInfo } from '../../domain/invoice';
 import type { DocumentId } from '../../data/ids';
 import { cancellationOf, type InvoiceFile } from '../../data/types';
+import { downloadInvoiceXml } from '../../app/documentPdf';
 import { cancelInvoice } from '../../app/issue';
 import { DunningCard } from './DunningCard';
 import { PaymentsCard } from './PaymentsCard';
@@ -117,6 +118,16 @@ export function IssuedInvoiceView({ invoice, onDone, onOpen, onCopy }: Props) {
               <code>documents/issued/{issued.pdf.file}</code>
               <small className="f-hint issued-hash">SHA-256 {issued.pdf.sha256}</small>
             </Fact>
+            <Fact label={t('invoices.issuedXml')}>
+              {issued.xml ? (
+                <>
+                  <code>documents/issued/{issued.xml.file}</code>
+                  <small className="f-hint issued-hash">SHA-256 {issued.xml.sha256}</small>
+                </>
+              ) : (
+                t('invoices.noXml')
+              )}
+            </Fact>
           </dl>
           <p className="note" role="note">
             {t(cancels ? 'invoices.cancellationNote' : cancellation ? 'invoices.cancelledNote' : 'invoices.issuedNote')}
@@ -133,6 +144,7 @@ export function IssuedInvoiceView({ invoice, onDone, onOpen, onCopy }: Props) {
 
         <div className="card-actions">
           <PdfButton prepare={() => invoice.id} />
+          {issued.xml && <XmlButton id={invoice.id} />}
           {!cancels && (
             <button type="button" className="btn" onClick={() => onCopy(invoice.id)}>
               {t('invoices.copy')}
@@ -151,6 +163,21 @@ export function IssuedInvoiceView({ invoice, onDone, onOpen, onCopy }: Props) {
         {open && confirmCancel && <CancelConfirm invoice={invoice} onClose={() => setConfirmCancel(false)} onCancelled={onOpen} />}
       </div>
     </div>
+  );
+}
+
+/** Downloads the XRechnung as it was written on issue */
+function XmlButton({ id }: { id: DocumentId }) {
+  const run = async () => {
+    const r = await downloadInvoiceXml(id);
+    if (!r.ok) showToast(t('invoices.xmlFailed'));
+    else showToast(t(r.changed ? 'invoices.xmlChanged' : 'invoices.xmlDone', { name: r.fileName }));
+  };
+  return (
+    <button type="button" className="btn" onClick={() => void run()}>
+      <Icon n="download" s={14} />
+      {t('invoices.xml')}
+    </button>
   );
 }
 

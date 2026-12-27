@@ -34,8 +34,8 @@ const companyV1 = (): Record<string, unknown> => ({
 
 describe('migrate', () => {
   it('reads the current version', () => {
-    expect(SCHEMA_VERSION).toBe(20);
-    expect(migrate('company', company()).schemaVersion).toBe(20);
+    expect(SCHEMA_VERSION).toBe(21);
+    expect(migrate('company', company()).schemaVersion).toBe(21);
   });
 
   it('a file without version counts as version 1', () => {
@@ -452,6 +452,47 @@ describe('version 18 → 19: the details of an event (F32) and its organiser (F3
 
   it('an app that knows only version 18 refuses an invoice of version 19, so it never drops the details of an event or its organiser', () => {
     expect(() => upgrade('document', { ...draft, schemaVersion: 19 }, MIGRATIONS.document, 18)).toThrow(NewerSchemaError);
+  });
+});
+
+describe('version 20 → 21: the XRechnung of an issued invoice (ADR 0005)', () => {
+  const asV20 = (file: object) => ({ ...JSON.parse(JSON.stringify(file)), schemaVersion: 20 }) as Record<string, unknown>;
+  const customer = makeContact(sampleContact());
+  const draft = () => makeInvoice(customer.id, sampleCompany().bank.defaultAccountId, sampleInvoice(), null);
+  /** An issued document as version 20 wrote it: no XML */
+  const issuedV20 = (doc: object, number = 'RE-2026-0001') => {
+    const { xml: _x, ...issued } = sampleIssued(number);
+    return asV20({ ...doc, issued: { ...issued, recordSha256: 'c'.repeat(64) } });
+  };
+  const withXml = (raw: Record<string, unknown>, xml: unknown) => ({ ...raw, schemaVersion: SCHEMA_VERSION, issued: { ...(raw['issued'] as object), xml } });
+
+  it('an invoice or a quote issued before has no XML, and nothing else of it changes, its hash included', () => {
+    for (const raw of [issuedV20(draft()), issuedV20(makeQuote(customer.id, sampleQuote()), 'AN-2026-0001')]) {
+      expect(migrate('document', raw)).toEqual({ ...raw, issued: { ...(raw['issued'] as object), xml: null }, schemaVersion: SCHEMA_VERSION });
+    }
+  });
+
+  it('the XML is named after the number, and only an invoice has one', () => {
+    const invoice = issuedV20(draft());
+    const xml = { file: 'RE-2026-0001.xml', sha256: 'b'.repeat(64) };
+    expect((migrate('document', withXml(invoice, xml)) as { issued: IssuedInfo }).issued.xml).toEqual(xml);
+    for (const bad of [{ ...xml, file: 'RE-2026-0002.xml' }, { ...xml, file: '../RE-2026-0001.xml' }, { ...xml, sha256: 'x' }, 'RE-2026-0001.xml', undefined]) {
+      expect(() => migrate('document', withXml(invoice, bad)), JSON.stringify(bad)).toThrow(InvalidFileError);
+    }
+    const quote = issuedV20(makeQuote(customer.id, sampleQuote()), 'AN-2026-0001');
+    expect(() => migrate('document', withXml(quote, { ...xml, file: 'AN-2026-0001.xml' }))).toThrow(InvalidFileError);
+  });
+
+  it('a draft and the files of the other kinds stay as they are', () => {
+    const files = { company: asV20(sampleCompany()), contact: asV20(customer), item: asV20(makeItem(sampleItem())), document: asV20(draft()) };
+    for (const [kind, raw] of Object.entries(files) as [keyof typeof files, Record<string, unknown>][]) {
+      expect(migrate(kind, raw), kind).toEqual({ ...raw, schemaVersion: SCHEMA_VERSION });
+    }
+    for (const steps of Object.values(MIGRATIONS)) expect(steps.map((m) => m.from)).toContain(20);
+  });
+
+  it('an app that knows only version 20 refuses a document with an XML, so it never drops it', () => {
+    expect(() => upgrade('document', { ...issuedV20(draft()), schemaVersion: 21 }, MIGRATIONS.document, 20)).toThrow(NewerSchemaError);
   });
 });
 
@@ -932,11 +973,11 @@ describe('version 8 → 9: the language of the documents (F05)', () => {
 
 // Template for the next format change: write the step, test it here with `upgrade(kind, raw, steps, target)`,
 // then add it to MIGRATIONS and increase SCHEMA_VERSION.
-describe('migration template (version 20 → 21, not in use)', () => {
+describe('migration template (version 21 → 22, not in use)', () => {
   const steps: Migration[] = [
     ...MIGRATIONS.company,
     {
-      from: 20,
+      from: 21,
       up: (raw) => {
         const defaults = raw['invoiceDefaults'] as Record<string, unknown>;
         return { ...raw, invoiceDefaults: { ...defaults, example: ['a', 'b'] } };
@@ -945,13 +986,13 @@ describe('migration template (version 20 → 21, not in use)', () => {
   ];
 
   it('runs the step and sets the new version', () => {
-    const doc = upgrade('company', company(), steps, 21);
-    expect(doc['schemaVersion']).toBe(21);
+    const doc = upgrade('company', company(), steps, 22);
+    expect(doc['schemaVersion']).toBe(22);
     expect((doc['invoiceDefaults'] as Record<string, unknown>)['example']).toEqual(['a', 'b']);
   });
 
   it('runs every step from an older version', () => {
-    const doc = upgrade('company', companyV1(), steps, 21);
+    const doc = upgrade('company', companyV1(), steps, 22);
     expect((doc['bank'] as Record<string, unknown>)['defaultAccountId']).toBe(MIGRATED_ACCOUNT_ID);
     expect((doc['invoiceDefaults'] as Record<string, unknown>)['quotePattern']).toBe('AN-{YYYY}-{NNNN}');
     expect((doc['invoiceDefaults'] as Record<string, unknown>)['example']).toEqual(['a', 'b']);
@@ -959,10 +1000,10 @@ describe('migration template (version 20 → 21, not in use)', () => {
 
   it('a kind whose format did not change gets an empty step', () => {
     const raw = company();
-    expect(upgrade('company', raw, [unchanged(20)], 21)).toEqual({ ...raw, schemaVersion: 21 });
+    expect(upgrade('company', raw, [unchanged(21)], 22)).toEqual({ ...raw, schemaVersion: 22 });
   });
 
   it('fails when a step is missing', () => {
-    expect(() => upgrade('company', company(), [], 21)).toThrow(InvalidFileError);
+    expect(() => upgrade('company', company(), [], 22)).toThrow(InvalidFileError);
   });
 });

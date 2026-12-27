@@ -24,6 +24,7 @@ The project should not live inside a synced folder such as OneDrive, because `no
 | `npm run lint:md` | markdownlint-cli2 over all Markdown files, with the rules in `.markdownlint.jsonc` (the same tool and rules as the CI job `markdown-lint`) |
 | `npm test` | Unit and property tests (Vitest, `tests/unit`) |
 | `npm run test:e2e` | Build, then Playwright tests against `dist/index.html` via `file://` in the installed Chrome |
+| `npm run test:einvoice` | The XRechnung of every invoice in `tests/fixtures/einvoice` against the official validator of KoSIT (`tests/einvoice`). Needs Java 11 or newer and `unzip`; the first run downloads the bundle (60 MB) into `node_modules/.cache/kosit` and checks its SHA-256. Not part of `verify` |
 | `npm run check:file` | Build acceptance test: checks the size budget of `dist/assets/`, opens `dist/index.html` via `file://` and checks console, secure context, API, font |
 | `npm run fonts:subset` | Makes the font subsets the PDFs embed (`src/pdf/assets/`) from `@expo-google-fonts/inter`; after a font update or a change of its character ranges |
 | `npm run verify` | The definition of done: `lint:md`, `lint`, `test`, `build` and `check:file`, in this order, stopping at the first failure. It does not run `typecheck` separately, because `build` does |
@@ -55,10 +56,11 @@ CI (`.github/workflows/ci.yml`) runs these jobs for every pull request and for `
 | `markdown-lint` | markdownlint-cli2 on `**/*.md`; locally `npm run lint:md` | yes |
 | `e2e` | `npm run build`, `npm run check:file`, `npx playwright test` in the Chrome of the runner image; locally `npm run test:e2e` | yes |
 | `build / package` | `.github/workflows/build.yml`: typecheck, lint, tests, build, then `npm audit --omit=dev --audit-level=high` (and `npm audit --audit-level=high` for all dependencies as a warning only), then the zip with its SHA-256 and the CycloneDX SBOM (`npm sbom --omit dev`) | yes |
+| `einvoice` | `npm run test:einvoice` | no |
 | `docker / image` | Builds the container image and runs `scripts/docker-smoke.sh` against it, see "Container image" | no |
 | `conformance / check` | Checks the repository against [engineering-baseline](https://github.com/miralem-cebic/engineering-baseline), see below | yes |
 
-`npm run verify` covers the Markdown lint and everything in `build / package` except `npm audit` (it needs the network). It does not cover `e2e` (use `npm run verify:full`), `pr-title`, `docker` or `conformance`. Both workflows read the Node version from `.nvmrc`. The required checks are set in the ruleset of `main`, see "Repository settings" in [CONTRIBUTING.md](CONTRIBUTING.md#repository-settings-maintainers).
+`npm run verify` covers the Markdown lint and everything in `build / package` except `npm audit` (it needs the network). It does not cover `e2e` (use `npm run verify:full`), `pr-title`, `docker`, `einvoice` or `conformance`. Both workflows read the Node version from `.nvmrc`. The required checks are set in the ruleset of `main`, see "Repository settings" in [CONTRIBUTING.md](CONTRIBUTING.md#repository-settings-maintainers).
 
 Supply chain of the build:
 
@@ -113,7 +115,8 @@ src/
   app/reports.ts, reportsExport.ts, search.ts  Reports (F11): the records mapped into rows and named; each report as a CSV table
                                (reusing the encoder of csvExport.ts); the records as entries for the search
   app/issue.ts                 Issuing and cancelling an invoice, finalizing a quote (ADR 0004): reserve the number,
-                               write the PDF once, the record with its hash, audit
+                               write the PDF and the XRechnung once, the record with its hash, audit
+  app/eInvoice.ts              XRechnung of an issued invoice (ADR 0005), written beside its PDF by issue.ts
   app/integrity.ts             The integrity check (ADR 0009): on opening a company, and on demand with every PDF
   app/customerAccount.ts       The invoices and payments of one customer mapped into the rows of the customer account
   app/vatStatus.ts             The VAT status of a day from the issued invoices (expenses have no snapshot; #70)
@@ -147,6 +150,8 @@ src/
     quoteVersions.ts           Quote versions: version numbers, what changed between two, the versions of a quote, how
                                often quotes were changed
     invoice.ts                 Invoices: content, tax treatment, form draft, checks, what is missing before issuing
+    einvoice/                  E-invoice: the EN 16931 terms kontor fills (model.ts), and an issued invoice as such, with what
+                               keeps it from being one (fromInvoice.ts)
     reports.ts                 Reports (F11): income per customer, expenses per category, open items, the year against the year
                                before; the same cash-basis rules as overview.ts, and sums that equal its totals
     vatStatus.ts               The VAT status on a day, from the status of the issued invoices around it (expenses have no snapshot; #70)
@@ -162,6 +167,7 @@ src/
     integrity.ts               Record hash of an issued document, chain of the audit log, what the integrity check finds (ADR 0009)
     repository.ts              Repository interface, StorageError
     result.ts                  Result instead of exceptions
+    export/cii.ts              An e-invoice as XRechnung XML (CII)
     persister.ts               Watches the store, writes changes (400 ms debounce), emergency copy in localStorage
     backup.ts                  The lines of the daily backup (JSONL, gzipped, made a chunk at a time)
     maintenance.ts             Daily backup (14 kept, 500 MB at most); the only place that removes files
@@ -275,7 +281,7 @@ A document file (`documents/<id>.json`, types in `src/data/types.ts`, `src/domai
 - `kind: 'quote'` adds `validUntil`.
 - `kind: 'invoice'` adds `service` (`{ kind: 'date', date }` or `{ kind: 'period', start, end }`), `paymentTermDays` (0 to 365; the due date is the date plus the term), `accountId` (an account of `company.json`, possibly removed since), `taxTreatment` (`standard`, `reverseCharge`, `intraCommunitySupply` or `notTaxable`; always `standard` for a small business), `orderReference` (BT-13), `leitwegId` (BT-10) and `quoteId` (the quote it was made from, or `null`; not mergeable, it never changes).
 
-An invoice also has `issued`: `null` for a draft, or `{ number, counter, counterKey, issuedAt, snapshot, pdf: { file, sha256 }, recordSha256 }` once issued (ADR 0004). `snapshot` holds the company profile, the customer profile and the account details at that time; `pdf.file` must be `<number>.pdf`. `recordSha256` (schema version 20, ADR 0009) is the SHA-256 of the canonical JSON (keys sorted, no whitespace, `canonicalJson` in `src/data/integrity.ts`) of the record as written, without `schemaVersion` and without `recordSha256` itself; `null` for a document issued before version 20. `loadDocuments` recomputes it from the file content before migration and reports a mismatch (`changed`); the document is loaded anyway. `issued` is not a mergeable field: an issued invoice wins over a draft as a whole, the repository never writes over a record that the folder holds as issued (not even with itself), and two different numbers for one invoice stop the save (`conflict`). The store neither changes nor deletes an issued invoice. A quote has `issued` as well: `null` for a draft, or the same object once it is finalized, with its PDF in `documents/quotes/`; it follows the same rules. A quote also has `revises`: `null` for a first version, or for a new version `{ id, number, date, firstNumber, version }` of the finalized quote it replaces (`version` from 2); once finalized, its number must be `<firstNumber>-<version>`. `revises` is not mergeable: it never changes. The repository never merges a quote with an invoice of the same ID; such a save stops. Documents were added in schema version 2 as a new kind of file, invoices in version 3, issuing in version 4, cancelling in version 5, finalizing quotes in version 6.
+An invoice also has `issued`: `null` for a draft, or `{ number, counter, counterKey, issuedAt, snapshot, pdf: { file, sha256 }, xml: { file, sha256 } | null, recordSha256 }` once issued (ADR 0004). `snapshot` holds the company profile, the customer profile and the account details at that time; `pdf.file` must be `<number>.pdf`. `xml` (schema version 21, ADR 0005) is the XRechnung, `<number>.xml`; `null` when the invoice could not be one, for a document issued before version 21, and always for a quote. `recordSha256` (schema version 20, ADR 0009) is the SHA-256 of the canonical JSON (keys sorted, no whitespace, `canonicalJson` in `src/data/integrity.ts`) of the record as written, without `schemaVersion` and without `recordSha256` itself; `null` for a document issued before version 20. `loadDocuments` recomputes it from the file content before migration and reports a mismatch (`changed`); the document is loaded anyway. `issued` is not a mergeable field: an issued invoice wins over a draft as a whole, the repository never writes over a record that the folder holds as issued (not even with itself), and two different numbers for one invoice stop the save (`conflict`). The store neither changes nor deletes an issued invoice. A quote has `issued` as well: `null` for a draft, or the same object once it is finalized, with its PDF in `documents/quotes/`; it follows the same rules. A quote also has `revises`: `null` for a first version, or for a new version `{ id, number, date, firstNumber, version }` of the finalized quote it replaces (`version` from 2); once finalized, its number must be `<firstNumber>-<version>`. `revises` is not mergeable: it never changes. The repository never merges a quote with an invoice of the same ID; such a save stops. Documents were added in schema version 2 as a new kind of file, invoices in version 3, issuing in version 4, cancelling in version 5, finalizing quotes in version 6.
 
 An invoice also has `cancels`: `null`, or for a cancellation invoice `{ id, number, date }` of the issued invoice it cancels. A cancellation is issued as soon as it is made, so a file with `cancels` and without `issued` is refused. Its ID is a UUID derived from the invoice's ID (`cancellationId`, SHA-256, version 8 of RFC 9562), so an invoice has at most one cancellation, also when two attempts or two devices make it. The cancelled invoice itself does not change: it counts as cancelled because a document cancels it (`cancellationOf`).
 

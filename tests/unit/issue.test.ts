@@ -92,12 +92,56 @@ describe('issue', () => {
       action: 'issue',
       documentId: inv.id,
       number: 'RE-2026-0001',
-      files: [{ file: 'RE-2026-0001.pdf', sha256: issued.issued?.pdf.sha256 }],
+      files: [
+        { file: 'RE-2026-0001.pdf', sha256: issued.issued?.pdf.sha256 },
+        { file: 'RE-2026-0001.xml', sha256: issued.issued?.xml?.sha256 },
+      ],
       device: 'device-1',
       recordSha256: issued.issued?.recordSha256,
       totals: { net: totals.net, vat: totals.tax, gross: totals.gross },
       prev: null,
     });
+  });
+
+  it('writes the XRechnung beside the PDF, with its hash', async () => {
+    const issued = await issueOk((await draft()).id);
+    expect(issued.issued?.xml?.file).toBe('RE-2026-0001.xml');
+    const bytes = must(await repo.readIssuedFile('invoice', 'RE-2026-0001.xml'));
+    expect(await sha256Hex(bytes.slice())).toBe(issued.issued?.xml?.sha256);
+    const xml = new TextDecoder().decode(bytes);
+    expect(xml).toContain('<ram:ID>RE-2026-0001</ram:ID>');
+    expect(xml).toContain('<ram:GrandTotalAmount>1585.38</ram:GrandTotalAmount>');
+  });
+
+  it('issues an invoice that cannot be an XRechnung with its PDF only', async () => {
+    customer = makeContact(sampleContact({ contact: { email: '', phone: '' } }));
+    const issued = await issueOk((await draft()).id);
+    expect(issued.issued?.xml).toBeNull();
+    expect(must(await repo.listIssuedFiles('invoice'))).toEqual(['RE-2026-0001.pdf']);
+  });
+
+  it('writes the XRechnung of a cancellation, which names the invoice', async () => {
+    const inv = await issueOk((await draft()).id);
+    const r = await cancel(inv.id, ctx());
+    if (!r.ok) throw new Error(r.failure);
+    expect(r.document.issued?.xml?.file).toBe('RE-2026-0002.xml');
+    const xml = new TextDecoder().decode(must(await repo.readIssuedFile('invoice', 'RE-2026-0002.xml')));
+    expect(xml).toContain('<ram:TypeCode>384</ram:TypeCode>');
+    expect(xml).toContain('<ram:IssuerAssignedID>RE-2026-0001</ram:IssuerAssignedID>');
+  });
+
+  it('stops when an XML of the number is not the one of this invoice', async () => {
+    const inv = await draft();
+    const save = repo.saveDocument.bind(repo);
+    repo.saveDocument = async () => err({ kind: 'permission', cause: new Error('denied') });
+    expect(await issue(inv.id, ctx())).toEqual({ ok: false, failure: 'permission' });
+    repo.saveDocument = save;
+    const dir = await (await root.getDirectoryHandle('documents')).getDirectoryHandle('issued');
+    const w = await (await dir.getFileHandle('RE-2026-0001.xml')).createWritable();
+    await w.write('<other/>');
+    await w.close();
+    expect(await issue(inv.id, ctx())).toEqual({ ok: false, failure: 'fileDiffers' });
+    expect(new TextDecoder().decode(must(await repo.readIssuedFile('invoice', 'RE-2026-0001.xml')))).toBe('<other/>');
   });
 
   it('the audit entry of a small business has its totals without VAT', async () => {
@@ -140,6 +184,11 @@ describe('issue', () => {
     expect(must(await repo.readNumbering('invoice'))).toBeNull();
   });
 
+  it('a number that exists as an XML only is taken as well', async () => {
+    must(await repo.writeIssuedFile('invoice', 'RE-2026-0001.xml', new Uint8Array([1])));
+    expect(await issue((await draft()).id, ctx())).toEqual({ ok: false, failure: 'numberTaken' });
+  });
+
   it('refuses a draft that is not complete', async () => {
     const inv = await draft({ lines: [] });
     expect(await issue(inv.id, ctx())).toEqual({ ok: false, failure: 'notReady' });
@@ -166,7 +215,7 @@ describe('issue', () => {
     const issued = await issueOk(inv.id, { now: new Date('2026-10-31T10:05:00Z') });
     expect(issued.issued?.number).toBe('RE-2026-0001');
     expect(issued.issued?.pdf.sha256).toBe(await sha256Hex(firstFile.slice()));
-    expect(must(await repo.listIssuedFiles('invoice'))).toEqual(['RE-2026-0001.pdf']);
+    expect(must(await repo.listIssuedFiles('invoice'))).toEqual(['RE-2026-0001.pdf', 'RE-2026-0001.xml']);
     // the next invoice gets the next number
     expect((await issueOk((await draft()).id)).issued?.number).toBe('RE-2026-0002');
   });
@@ -237,7 +286,7 @@ describe('issue', () => {
   it('an issued invoice is returned as it is', async () => {
     const issued = await issueOk((await draft()).id);
     expect(await issue(issued.id, ctx())).toEqual({ ok: true, document: issued, auditWritten: true });
-    expect(must(await repo.listIssuedFiles('invoice'))).toHaveLength(1);
+    expect(must(await repo.listIssuedFiles('invoice'))).toEqual(['RE-2026-0001.pdf', 'RE-2026-0001.xml']);
   });
 
   it('notices when the reservation does not hold after reading it back', async () => {
@@ -333,7 +382,7 @@ describe('cancel', () => {
       action: 'cancel',
       documentId: c.id,
       number: 'RE-2026-0002',
-      files: [{ file: 'RE-2026-0002.pdf', sha256: c.issued?.pdf.sha256 }],
+      files: [c.issued?.pdf, c.issued?.xml],
       device: 'device-1',
       cancels: { documentId: original.id, number: 'RE-2026-0001' },
       recordSha256: c.issued?.recordSha256,
@@ -383,14 +432,14 @@ describe('cancel', () => {
     const original = await issueOk((await draft()).id);
     const c = await cancelOk(original.id);
     expect(await cancel(original.id, ctx(later))).toEqual({ ok: true, document: c, auditWritten: true });
-    expect(must(await repo.listIssuedFiles('invoice'))).toEqual(['RE-2026-0001.pdf', 'RE-2026-0002.pdf']);
+    expect(must(await repo.listIssuedFiles('invoice'))).toEqual(['RE-2026-0001.pdf', 'RE-2026-0001.xml', 'RE-2026-0002.pdf', 'RE-2026-0002.xml']);
   });
 
   it('refuses a draft, a cancellation and an unknown invoice', async () => {
     const d = await draft();
     const c = await cancelOk((await issueOk((await draft()).id)).id);
     for (const id of [d.id, c.id, 'nope' as DocumentId]) expect(await cancel(id, ctx(later))).toEqual({ ok: false, failure: 'notReady' });
-    expect(must(await repo.listIssuedFiles('invoice'))).toHaveLength(2);
+    expect(must(await repo.listIssuedFiles('invoice'))).toEqual(['RE-2026-0001.pdf', 'RE-2026-0001.xml', 'RE-2026-0002.pdf', 'RE-2026-0002.xml']);
   });
 
   it('a second attempt after a failure in the middle goes on with the same number and file', async () => {
@@ -401,7 +450,7 @@ describe('cancel', () => {
     repo.saveDocument = save;
     const c = await cancelOk(original.id, { now: new Date('2026-11-05T09:10:00Z') });
     expect(c.issued?.number).toBe('RE-2026-0002');
-    expect(must(await repo.listIssuedFiles('invoice'))).toEqual(['RE-2026-0001.pdf', 'RE-2026-0002.pdf']);
+    expect(must(await repo.listIssuedFiles('invoice'))).toEqual(['RE-2026-0001.pdf', 'RE-2026-0001.xml', 'RE-2026-0002.pdf', 'RE-2026-0002.xml']);
   });
 });
 

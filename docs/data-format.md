@@ -16,6 +16,7 @@ Eine Firma hat einen Ordner. Er enthält diese Dateien und Unterordner:
 | `items/<id>.json` | Artikel und Leistungen des Katalogs |
 | `documents/<id>.json` | Angebote und Rechnungen, auch Entwürfe und Stornorechnungen |
 | `documents/issued/<nummer>.pdf` | Das fertige PDF jeder ausgestellten Rechnung |
+| `documents/issued/<nummer>.xml` | Die E-Rechnung (XRechnung) dazu, wenn die Angaben dafür reichen |
 | `documents/quotes/<nummer>.pdf` | Das fertige PDF jedes abgeschlossenen Angebots |
 | `payments/<id>.json` | Zahlungseingänge zu ausgestellten Rechnungen |
 | `dunnings/<id>.json` | Mahnungen zu ausgestellten Rechnungen |

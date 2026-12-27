@@ -378,7 +378,7 @@ export class FsRepository implements Repository {
       checkName(name);
       const dir = await this.issuedDir(range);
       if (await fileExists(dir, name)) throw new ConflictError(`documents/${ISSUED_DIRS[range]}/${name} exists already`);
-      await writeFile(dir, name, new Blob([data.slice()], { type: 'application/pdf' }));
+      await writeFile(dir, name, new Blob([data.slice()], { type: name.endsWith('.xml') ? 'application/xml' : 'application/pdf' }));
     });
   }
 

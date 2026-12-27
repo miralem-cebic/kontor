@@ -48,9 +48,23 @@ export function isPlausibleEuVatId(input: string): boolean {
  * Leitweg-ID of a public buyer (BT-10 in XRechnung): coarse address (2–12 digits), optional fine address
  * (up to 30 letters or digits) and two check digits, separated by "-", at most 46 characters.
  * Source: KoSIT, Formatspezifikation Leitweg-ID, https://www.xoev.de/xrechnung-16828
- * Only the structure is checked here; the check digits are verified when e-invoices are built (Phase 2).
+ * Only the structure is checked here; `hasValidLeitwegCheckDigits` verifies the check digits, which an e-invoice needs.
  */
 export const isPlausibleLeitwegId = (input: string): boolean => {
   const id = input.trim();
   return id.length <= 46 && /^\d{2,12}(-[A-Za-z0-9]{1,30})?-\d{2}$/.test(id);
 };
+
+/**
+ * Are the last two digits of a Leitweg-ID its check digits (ISO 7064 MOD 97-10)? Without the separators and with every
+ * letter as a number (A = 10 to Z = 35), the ID modulo 97 has to be 1, as for an IBAN. Source: as above.
+ */
+export function hasValidLeitwegCheckDigits(input: string): boolean {
+  if (!isPlausibleLeitwegId(input)) return false;
+  let rest = 0;
+  for (const ch of input.trim().replaceAll('-', '')) {
+    const value = parseInt(ch, 36);
+    rest = (rest * (value > 9 ? 100 : 10) + value) % 97;
+  }
+  return rest === 1;
+}

@@ -130,6 +130,7 @@ Proposed on 6 November 2026, not agreed yet. The export (F35) has to include exp
 - **Incoming** (every business must be able to receive e-invoices since 2025, small businesses included): drop an XRechnung XML or a ZUGFeRD PDF → readable view → expense with prefilled fields.
 - Every business can issue legally compliant e-invoices, also where the law does not require it yet. Fixtures for every supported case (regular VAT, small business, reverse charge, intra-community supply, credit note, cancellation) are validated in CI with the KoSIT validator, veraPDF and a ZUGFeRD validator (Java, GitHub Action), not in the browser. A format is offered only once its fixtures pass.
 - The reader for incoming e-invoices is also used to import an invoice archive (I4).
+- **XRechnung of an issued invoice, first part (done on 27 December 2026; nothing in the interface yet):** the CII XML of an invoice with 19 % and 7 % VAT, with discounts, deductions, events and public buyers. Every fixture is accepted by the KoSIT validator without a finding (`npm run test:einvoice`, CI job `einvoice`). **Next:** write the XML to `documents/issued/` on issue, with its SHA-256 in the record (schema change), then offer it for download and sending. **Open:** small business, reverse charge, intra-community supply, not taxable, 0 % and cancellations (refused until their fixtures pass), ZUGFeRD, and incoming invoices.
 - Library decision: [ADR 0005](adr/0005-e-invoice-library.md).
 
 ### Phase 3: expenses and receipts

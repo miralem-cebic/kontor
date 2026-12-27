@@ -165,6 +165,15 @@ export function toDecimalString(amount: Cents): string {
   return `${amount < 0 ? '-' : ''}${euros}.${String(rest).padStart(2, '0')}`;
 }
 
+/** A quantity as an exact decimal string, without group separators: 1500 → "1.500", -250 → "-0.250". */
+export function toQuantityString(qty: Quantity): string {
+  const abs = Math.abs(qty);
+  return `${qty < 0 ? '-' : ''}${Math.trunc(abs / QUANTITY_SCALE)}.${String(abs % QUANTITY_SCALE).padStart(3, '0')}`;
+}
+
+/** A rate in percent as an exact decimal string: 1900 → "19.00", 750 → "7.50". */
+export const toPercentString = (rate: BasisPoints): string => `${Math.trunc(rate / 100)}.${String(rate % 100).padStart(2, '0')}`;
+
 /** "1.234,56 €" (de) or "€1,234.56" (en). */
 export function formatCents(amount: Cents, locale: MoneyLocale): string {
   const nf = new Intl.NumberFormat(SEPARATORS[locale].intl, { style: 'currency', currency: 'EUR' });
@@ -186,9 +195,7 @@ export function formatRate(rate: BasisPoints, locale: MoneyLocale): string {
 
 /** A quantity as a person would type it: 1500 → "1,5" (de) or "1.5" (en), 1000 → "1". `parseQuantity` reads it back. */
 export function formatQuantity(qty: Quantity, locale: MoneyLocale): string {
-  const abs = Math.abs(qty);
-  const decimal = `${qty < 0 ? '-' : ''}${Math.trunc(abs / QUANTITY_SCALE)}.${String(abs % QUANTITY_SCALE).padStart(3, '0')}`;
-  return new Intl.NumberFormat(SEPARATORS[locale].intl, { maximumFractionDigits: 3 }).format(decimal as `${number}`);
+  return new Intl.NumberFormat(SEPARATORS[locale].intl, { maximumFractionDigits: 3 }).format(toQuantityString(qty) as `${number}`);
 }
 
 /**
@@ -225,8 +232,7 @@ export function parseCents(input: string, locale: MoneyLocale): Cents | null {
 
 /** A rate as a person types it in a field, without the % sign: 750 → "7,5" (de), 1000 → "10", 1225 → "12,25". `parsePercent` reads it back. */
 export function formatPercent(rate: BasisPoints, locale: MoneyLocale): string {
-  const decimal = `${Math.trunc(rate / 100)}.${String(rate % 100).padStart(2, '0')}`;
-  return new Intl.NumberFormat(SEPARATORS[locale].intl, { maximumFractionDigits: 2 }).format(decimal as `${number}`);
+  return new Intl.NumberFormat(SEPARATORS[locale].intl, { maximumFractionDigits: 2 }).format(toPercentString(rate) as `${number}`);
 }
 
 /**

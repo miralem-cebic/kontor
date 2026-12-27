@@ -333,7 +333,7 @@ function quoteInfo(q: QuoteFile, customer: ContactProfile | null, number: string
  * "26.11.2026, 09:00 Uhr – 27.11.2026, 16:00 Uhr" over a period, where the start time is on the first day and the end
  * time on the last.
  */
-function serviceRow(inv: InvoiceFile, lang: Lang): InfoRow {
+export function serviceRow(inv: InvoiceFile, lang: Lang): InfoRow {
   const time = inv.serviceTime;
   const at = (date: string, t: string) => (t ? tIn(lang, 'pdf.atTime', { date: formatDate(date, lang), time: t }) : formatDate(date, lang));
   switch (inv.service.kind) {

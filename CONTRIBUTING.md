@@ -68,7 +68,7 @@ npm ci
 npm run verify
 ```
 
-`npm run verify` runs the Markdown lint, ESLint (without warnings), the unit tests, the production build (with the type check) and the `file://` build check. A change is done when it is green. CI additionally runs the browser tests (`npm run test:e2e`, or `npm run verify:full` to run both; needs an installed Chrome), `npm audit` (blocking for the production dependencies, a warning for the others), the check of the pull request title, the `docker` job (builds the container image and smoke tests it with `scripts/docker-smoke.sh`) and the `conformance` job against `baseline.json`. If `conformance` fails on a rule, fix the cause; there are no waivers, see [DEVELOPMENT.md](DEVELOPMENT.md#conformance-engineering-baseline).
+`npm run verify` runs the Markdown lint, ESLint (without warnings), the unit tests, the production build (with the type check) and the `file://` build check. A change is done when it is green. CI additionally runs the browser tests (`npm run test:e2e`, or `npm run verify:full` to run both; needs an installed Chrome), `npm audit` (blocking for the production dependencies, a warning for the others), the check of the pull request title, the `docker` job (builds the container image and smoke tests it with `scripts/docker-smoke.sh`), the `einvoice` job (`npm run test:einvoice`, the e-invoices against the official XRechnung validator) and the `conformance` job against `baseline.json`. If `conformance` fails on a rule, fix the cause; there are no waivers, see [DEVELOPMENT.md](DEVELOPMENT.md#conformance-engineering-baseline).
 
 - Keep changes small and focused. Avoid unrelated refactoring in the same pull request.
 - Match the style of the surrounding code and existing naming conventions.
@@ -136,7 +136,7 @@ These settings live on GitHub, not in the repository. They are set as follows; `
 - Deletion and force pushes are blocked; the history must be linear.
 - Changes need a pull request. Only squash merges are allowed. Open review conversations must be resolved; an approval is dismissed when new commits are pushed.
 - No approving review is required. kontor has one maintainer, who cannot approve their own pull requests: a required approval would block every merge, or need an administrator bypass that the maintainer would tick on every pull request. Neither adds a review. The maintainer reviews every pull request instead (step 8 above). With a second maintainer, require one approval.
-- Required status checks, from GitHub Actions only, on a branch that is up to date with `main`: `pr-title`, `markdown-lint`, `e2e`, `build / package` and `conformance / check`. `docker / image` runs on every pull request but is not required. The names are the job names in `ci.yml`, `build.yml` and the baseline workflow; a pull request that renames one of these jobs must change the ruleset as well, or every pull request waits for the old name.
+- Required status checks, from GitHub Actions only, on a branch that is up to date with `main`: `pr-title`, `markdown-lint`, `e2e`, `build / package` and `conformance / check`. `docker / image` and `einvoice` run on every pull request but are not required. The names are the job names in `ci.yml`, `build.yml` and the baseline workflow; a pull request that renames one of these jobs must change the ruleset as well, or every pull request waits for the old name.
 
 **Ruleset `release tags`** (`v*`): only administrators may create, move or delete a version tag.
 

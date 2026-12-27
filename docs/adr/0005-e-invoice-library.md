@@ -62,3 +62,14 @@ Not covered by the spike:
 ## Update (24 October 2026): fontkit
 
 The invoice PDF of Phase 1 uses `@cantoo/fontkit` instead of `@pdf-lib/fontkit`. The failed font subsetting in the spike did not come from the WOFF file: `@cantoo/pdf-lib` calls `encode()` on the subset, which `@cantoo/fontkit` provides, while `@pdf-lib/fontkit` expects `encode(stream)`. With `@cantoo/fontkit`, the static TTF files of Inter are embedded as subsets (a one-page invoice is under 20 KB). The PDF already has the sRGB output intent; the XMP metadata with the PDF/A identification and the validation with veraPDF follow with the e-invoice.
+
+## Update (27 December 2026): the first XRechnung
+
+The mapping (`src/domain/einvoice/`) and the CII serializer exist for invoices that charge VAT. Decided while building it:
+
+- **The XML is written as text, not with DOM APIs.** The same invoice then always gives the same bytes, which the SHA-256 in the record needs, and the unit tests run without a DOM. Texts go through `escapeXml`. The serializer is `src/data/export/cii.ts`, next to the other file formats.
+- **The KoSIT validator runs outside `verify`** (`npm run test:einvoice`, CI job `einvoice`), because it needs Java and a download. The bundle is pinned by version and SHA-256 in `scripts/fetch-kosit.mjs`. A case passes only without any finding, warnings included, and two broken invoices have to be refused.
+- **The seller (BT-27) is the owner**, and the name of the business is the trading name (BT-28), because kontor is for sole proprietors.
+- **A seller without a VAT ID** is identified by the tax number in BT-29 as well: BR-CO-26 requires BT-29, BT-30 or BT-31, and the tax number in BT-32 does not count.
+- **The buyer reference (BT-10)**, which XRechnung always requires, is the Leitweg-ID, otherwise the order number, otherwise the customer number.
+- **A discount on a deduction line** is a charge (BG-28), because it lowers the deduction and allowances are not negative.

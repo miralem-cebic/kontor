@@ -24,6 +24,7 @@ The project should not live inside a synced folder such as OneDrive, because `no
 | `npm run lint:md` | markdownlint-cli2 over all Markdown files, with the rules in `.markdownlint.jsonc` (the same tool and rules as the CI job `markdown-lint`) |
 | `npm test` | Unit and property tests (Vitest, `tests/unit`) |
 | `npm run test:e2e` | Build, then Playwright tests against `dist/index.html` via `file://` in the installed Chrome |
+| `npm run test:einvoice` | The XRechnung of every invoice in `tests/fixtures/einvoice` against the official validator of KoSIT (`tests/einvoice`). Needs Java 11 or newer and `unzip`; the first run downloads the bundle (60 MB) into `node_modules/.cache/kosit` and checks its SHA-256. Not part of `verify` |
 | `npm run check:file` | Build acceptance test: checks the size budget of `dist/assets/`, opens `dist/index.html` via `file://` and checks console, secure context, API, font |
 | `npm run fonts:subset` | Makes the font subsets the PDFs embed (`src/pdf/assets/`) from `@expo-google-fonts/inter`; after a font update or a change of its character ranges |
 | `npm run verify` | The definition of done: `lint:md`, `lint`, `test`, `build` and `check:file`, in this order, stopping at the first failure. It does not run `typecheck` separately, because `build` does |
@@ -55,10 +56,11 @@ CI (`.github/workflows/ci.yml`) runs these jobs for every pull request and for `
 | `markdown-lint` | markdownlint-cli2 on `**/*.md`; locally `npm run lint:md` | yes |
 | `e2e` | `npm run build`, `npm run check:file`, `npx playwright test` in the Chrome of the runner image; locally `npm run test:e2e` | yes |
 | `build / package` | `.github/workflows/build.yml`: typecheck, lint, tests, build, then `npm audit --omit=dev --audit-level=high` (and `npm audit --audit-level=high` for all dependencies as a warning only), then the zip with its SHA-256 and the CycloneDX SBOM (`npm sbom --omit dev`) | yes |
+| `einvoice` | `npm run test:einvoice` | no |
 | `docker / image` | Builds the container image and runs `scripts/docker-smoke.sh` against it, see "Container image" | no |
 | `conformance / check` | Checks the repository against [engineering-baseline](https://github.com/miralem-cebic/engineering-baseline), see below | yes |
 
-`npm run verify` covers the Markdown lint and everything in `build / package` except `npm audit` (it needs the network). It does not cover `e2e` (use `npm run verify:full`), `pr-title`, `docker` or `conformance`. Both workflows read the Node version from `.nvmrc`. The required checks are set in the ruleset of `main`, see "Repository settings" in [CONTRIBUTING.md](CONTRIBUTING.md#repository-settings-maintainers).
+`npm run verify` covers the Markdown lint and everything in `build / package` except `npm audit` (it needs the network). It does not cover `e2e` (use `npm run verify:full`), `pr-title`, `docker`, `einvoice` or `conformance`. Both workflows read the Node version from `.nvmrc`. The required checks are set in the ruleset of `main`, see "Repository settings" in [CONTRIBUTING.md](CONTRIBUTING.md#repository-settings-maintainers).
 
 Supply chain of the build:
 
@@ -114,6 +116,7 @@ src/
                                (reusing the encoder of csvExport.ts); the records as entries for the search
   app/issue.ts                 Issuing and cancelling an invoice, finalizing a quote (ADR 0004): reserve the number,
                                write the PDF once, the record with its hash, audit
+  app/eInvoice.ts              XRechnung of an issued invoice (ADR 0005), not offered in the interface yet
   app/integrity.ts             The integrity check (ADR 0009): on opening a company, and on demand with every PDF
   app/customerAccount.ts       The invoices and payments of one customer mapped into the rows of the customer account
   app/vatStatus.ts             The VAT status of a day from the issued invoices (expenses have no snapshot; #70)
@@ -147,6 +150,8 @@ src/
     quoteVersions.ts           Quote versions: version numbers, what changed between two, the versions of a quote, how
                                often quotes were changed
     invoice.ts                 Invoices: content, tax treatment, form draft, checks, what is missing before issuing
+    einvoice/                  E-invoice: the EN 16931 terms kontor fills (model.ts), and an issued invoice as such, with what
+                               keeps it from being one (fromInvoice.ts)
     reports.ts                 Reports (F11): income per customer, expenses per category, open items, the year against the year
                                before; the same cash-basis rules as overview.ts, and sums that equal its totals
     vatStatus.ts               The VAT status on a day, from the status of the issued invoices around it (expenses have no snapshot; #70)
@@ -162,6 +167,7 @@ src/
     integrity.ts               Record hash of an issued document, chain of the audit log, what the integrity check finds (ADR 0009)
     repository.ts              Repository interface, StorageError
     result.ts                  Result instead of exceptions
+    export/cii.ts              An e-invoice as XRechnung XML (CII)
     persister.ts               Watches the store, writes changes (400 ms debounce), emergency copy in localStorage
     backup.ts                  The lines of the daily backup (JSONL, gzipped, made a chunk at a time)
     maintenance.ts             Daily backup (14 kept, 500 MB at most); the only place that removes files

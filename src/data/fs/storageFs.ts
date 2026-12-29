@@ -175,6 +175,31 @@ export class StorageDir {
   }
 }
 
+/* ---------- The session channel in test mode ---------- */
+
+const CHANNEL_KEY = 'kontor.e2e.channel';
+
+/**
+ * Messages between windows in test mode, sent through the same storage as the simulated folders. A BroadcastChannel can
+ * overtake a write to localStorage on its way to another window, which then reads the folder as it was before; a storage
+ * event arrives after the writes made before it. A real folder needs none of this.
+ */
+export function storageChannel(s: Storage) {
+  const listeners = new Set<(e: { data: unknown }) => void>();
+  window.addEventListener('storage', (e) => {
+    if (e.key !== CHANNEL_KEY || !e.newValue) return;
+    const message: unknown = JSON.parse(e.newValue);
+    if (typeof message !== 'object' || message === null || !('data' in message)) return;
+    for (const listener of listeners) listener({ data: message.data });
+  });
+  return {
+    // the ID makes every message a change, so that the same one twice is told twice
+    postMessage: (data: unknown) => s.setItem(CHANNEL_KEY, JSON.stringify({ id: crypto.randomUUID(), data })),
+    addEventListener: (_type: 'message', listener: (e: { data: unknown }) => void) => void listeners.add(listener),
+    removeEventListener: (_type: 'message', listener: (e: { data: unknown }) => void) => void listeners.delete(listener),
+  };
+}
+
 /* ---------- Known company folders in test mode ---------- */
 
 interface StoredEntry {

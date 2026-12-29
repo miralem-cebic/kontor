@@ -4,7 +4,7 @@ import { indexedDbHandleStore, type CompanyEntry, type HandleStore } from '../da
 import { FsRepository } from '../data/fs/FsRepository';
 import { toSafeFileName } from '../data/fs/fileNames';
 import { ensureReadWrite } from '../data/fs/permission';
-import { StorageDir, storageHandleStore } from '../data/fs/storageFs';
+import { StorageDir, storageChannel, storageHandleStore } from '../data/fs/storageFs';
 import { checkSupport } from '../data/fs/support';
 import { backUpCompany } from './backup';
 import { acquireCompanyLock, waitForClosed, type ClosedMessage, type CompanyLock } from './companyLock';
@@ -84,7 +84,7 @@ let openHandle: FileSystemDirectoryHandle | null = null;
 /** The lock of the open company: no other window of this browser opens it meanwhile (#97) */
 let companyLock: CompanyLock | null = null;
 /** Windows of kontor tell each other here that they closed a company they had open (companyLock.ts) */
-const channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('kontor.session') : null;
+const channel = E2E ? storageChannel(localStorage) : typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('kontor.session') : null;
 /** How long a window that takes a company over waits for the other window to save and close it */
 const TAKE_OVER_WAIT_MS = 3_000;
 let entries: CompanyEntry[] = [];
@@ -198,8 +198,10 @@ async function lockCompany(id: CompanyId, takeOver: boolean): Promise<CompanyLoc
     if (free) return free;
   }
   if (!takeOver) return null;
+  // listens before the lock is taken: the other window can be done before this one hears that it has the lock
+  const closed = waitForClosed(channel, id, TAKE_OVER_WAIT_MS);
   const taken = await acquireCompanyLock(locks, id, { steal: true, onLost });
-  if (!(await waitForClosed(channel, id, TAKE_OVER_WAIT_MS))) console.warn('The other window did not say that it closed the company');
+  if (!(await closed)) console.warn('The other window did not say that it closed the company');
   return taken;
 }
 

@@ -1,11 +1,13 @@
-import { useId, useMemo, useState } from 'react';
+import { Fragment, useId, useMemo, useState, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { SelectField, TextArea, TextField } from '../../components/Field';
 import { Icon } from '../../components/Icon';
-import { DOCUMENT_LIMITS, draftLineNet, emptyLineDraft, lineDraftFromItem, type DocumentTotals, type LineDraft, type LineFieldPath, linePath } from '../../domain/document';
+import { DOCUMENT_LIMITS, draftLineNet, emptyLineDraft, lineDraftFromItem, type DocumentTotals, type GroupDraft, type LineDraft, type LineFieldPath, linePath } from '../../domain/document';
 import { DISCOUNT_KINDS, type DiscountDraft, type DiscountKind } from '../../domain/discount';
 import type { VatNote } from '../../domain/invoice';
 import { byItemName, ITEM_LIMITS, itemMatches } from '../../domain/item';
-import { formatCents, formatRate, negate } from '../../domain/money';
+import { draftBlocks, groupLoose, moveBlock, moveLine, renameGroup, ungroup } from '../../domain/lineGroups';
+import { cents, formatCents, formatRate, negate, sum, type Cents } from '../../domain/money';
 import { UNITS, type UnitCode } from '../../domain/units';
 import { VAT_RATES } from '../../domain/vat';
 import type { ItemFile } from '../../data/types';
@@ -14,7 +16,7 @@ import { unitText } from '../../lib/labels';
 import { useApp } from '../../store/appStore';
 
 // The lines of a quote or an invoice: taken from the catalogue or typed freely, moved and removed, each with its own
-// discount (F23). The discount of the whole document is set below the lines. The editor works on drafts; the document
+// discount (F23), and in groups with a title and a sum if wanted (F39). The discount of the whole document is set below the lines. The editor works on drafts; the document
 // form checks them on "Save".
 
 const DISCOUNT_KIND_KEY: Record<DiscountKind, MessageKey> = {
@@ -50,9 +52,20 @@ let lineSeq = 0;
 /** A key for a new line in the editor */
 export const newLineKey = (): string => `line-${++lineSeq}`;
 
-/** Moves the focus to a field of a line once it has rendered */
-const focusLine = (key: string, field: 'name' | 'quantity') =>
-  requestAnimationFrame(() => document.querySelector<HTMLInputElement>(`[data-line="${key}"] .l-${field} input`)?.focus());
+/**
+ * Renders a change of the lines at once and moves the focus to the first of the elements that can take it. Not in the
+ * next frame: what is typed until then would go to the wrong field.
+ */
+function changeAndFocus(change: () => void, ...selectors: string[]) {
+  flushSync(change);
+  const targets = selectors.map((s) => document.querySelector<HTMLInputElement | HTMLButtonElement>(s));
+  targets.find((el) => el && !el.disabled)?.focus();
+}
+
+const lineField = (key: string, field: 'name' | 'quantity') => `[data-line="${key}"] .l-${field} input`;
+const groupTitle = (key: string) => `[data-group="${key}"] .l-group input`;
+/** The button that moved a line or a group, or the other one when it cannot go further */
+const moveButtons = (within: string, by: -1 | 1) => (by < 0 ? ['.l-up', '.l-down'] : ['.l-down', '.l-up']).map((c) => `${within} ${c}`);
 
 interface Props {
   lines: readonly LineDraft[];
@@ -64,74 +77,197 @@ interface Props {
 }
 
 export function LinesEditor({ lines, onChange, errorFor, withoutVat }: Props) {
-  const [picking, setPicking] = useState(false);
   const full = lines.length >= DOCUMENT_LIMITS.lines;
+  const blocks = draftBlocks(lines);
+  const newGroup = (): GroupDraft => ({ key: newLineKey(), title: '' });
 
   const change = (index: number, patch: Partial<LineDraft>) => onChange(lines.map((l, i) => (i === index ? { ...l, ...patch } : l)));
-  const add = (line: LineDraft, focus: 'name' | 'quantity') => {
-    onChange([...lines, line]);
-    focusLine(line.key, focus);
+  /** Adds a line after the lines of its block */
+  const add = (line: LineDraft, at: number, focus: 'name' | 'quantity') => {
+    changeAndFocus(() => onChange([...lines.slice(0, at), line, ...lines.slice(at)]), lineField(line.key, focus));
   };
   const move = (index: number, by: -1 | 1) => {
-    const next = [...lines];
-    const [line] = next.splice(index, 1);
-    if (!line) return;
-    next.splice(index + by, 0, line);
-    onChange(next);
+    changeAndFocus(() => onChange(moveLine(lines, index, by)), ...moveButtons(`[data-line="${lines[index]?.key ?? ''}"]`, by));
   };
+  const moveGroup = (block: number, key: string, by: -1 | 1) => {
+    changeAndFocus(() => onChange(moveBlock(lines, block, by)), ...moveButtons(`[data-group="${key}"] .line-group-head`, by));
+  };
+  const addGroup = () => {
+    const group = newGroup();
+    changeAndFocus(() => onChange([...lines, emptyLineDraft(newLineKey(), group)]), groupTitle(group.key));
+  };
+  const makeGroup = (block: number) => {
+    const group = newGroup();
+    changeAndFocus(() => onChange(groupLoose(lines, block, group)), groupTitle(group.key));
+  };
+
+  const addGroupButton = (
+    <button type="button" className="btn" onClick={addGroup} disabled={full}>
+      <Icon n="plus" s={14} />
+      {t('lines.addGroup')}
+    </button>
+  );
+  const lastIsGroup = blocks.at(-1)?.group != null;
 
   return (
     <div className="lines">
-      {lines.length === 0 ? (
-        <p className="empty">{t('lines.empty')}</p>
-      ) : (
-        lines.map((line, i) => (
+      {lines.length === 0 && (
+        <>
+          <p className="empty">{t('lines.empty')}</p>
+          <AddLines group={null} full={full} onAdd={(line, focus) => add(line, 0, focus)}>
+            {addGroupButton}
+          </AddLines>
+        </>
+      )}
+      {blocks.map((block, b) => {
+        const first = block.lines[0];
+        if (!first) return null;
+        const { group } = first.line;
+        const end = first.index + block.lines.length;
+        const fields = block.lines.map(({ line, index, pos }) => (
           <LineFields
             key={line.key}
             line={line}
-            index={i}
-            last={i === lines.length - 1}
+            index={index}
+            pos={pos}
+            last={index === lines.length - 1}
             withoutVat={withoutVat}
             errorFor={errorFor}
-            onChange={(patch) => change(i, patch)}
-            onMove={(by) => move(i, by)}
-            onRemove={() => onChange(lines.filter((_, j) => j !== i))}
+            onChange={(patch) => change(index, patch)}
+            onMove={(by) => move(index, by)}
+            onRemove={() => onChange(lines.filter((_, i) => i !== index))}
           />
-        ))
-      )}
+        ));
+        const adding = (
+          <AddLines group={group} full={full} onAdd={(line, focus) => add(line, end, focus)}>
+            {!group && (
+              <button type="button" className="btn" onClick={() => makeGroup(b)}>
+                {t('lines.makeGroup')}
+              </button>
+            )}
+            {!group && b === blocks.length - 1 && addGroupButton}
+          </AddLines>
+        );
+        // a block without a group has no key of its own; its place is enough, and its lines keep theirs
+        if (!group) {
+          return (
+            <Fragment key={`loose-${b}`}>
+              {fields}
+              {adding}
+            </Fragment>
+          );
+        }
+        return (
+          <GroupFields
+            key={group.key}
+            group={group}
+            pos={block.pos}
+            total={sum(block.lines.map((l) => draftLineNet(l.line, currentLang()) ?? cents(0)))}
+            error={errorFor(linePath(first.index, 'group'))}
+            first={b === 0}
+            last={b === blocks.length - 1}
+            onRename={(title) => onChange(renameGroup(lines, group.key, title))}
+            onMove={(by) => moveGroup(b, group.key, by)}
+            onUngroup={() => onChange(ungroup(lines, group.key))}
+          >
+            {fields}
+            {adding}
+          </GroupFields>
+        );
+      })}
+      {lastIsGroup && <div className="card-actions">{addGroupButton}</div>}
       {errorFor('lines') && (
         <p className="f-error" role="alert">
           {errorFor('lines')}
         </p>
-      )}
-      {picking ? (
-        <CataloguePicker
-          onPick={(item) => {
-            setPicking(false);
-            add(lineDraftFromItem(newLineKey(), item, currentLang()), 'quantity');
-          }}
-          onClose={() => setPicking(false)}
-        />
-      ) : (
-        <div className="card-actions">
-          <button type="button" className="btn" onClick={() => setPicking(true)} disabled={full}>
-            <Icon n="item" s={14} />
-            {t('lines.addFromCatalogue')}
-          </button>
-          <button type="button" className="btn" onClick={() => add(emptyLineDraft(newLineKey()), 'name')} disabled={full}>
-            <Icon n="plus" s={14} />
-            {t('lines.addFree')}
-          </button>
-        </div>
       )}
       {full && <p className="f-hint">{t('lines.limit', { max: DOCUMENT_LIMITS.lines })}</p>}
     </div>
   );
 }
 
+/** The buttons that add a line to a group or to the lines without one, and the catalogue while it is open */
+function AddLines({ group, full, onAdd, children }: { group: GroupDraft | null; full: boolean; onAdd: (line: LineDraft, focus: 'name' | 'quantity') => void; children?: ReactNode }) {
+  const [picking, setPicking] = useState(false);
+  if (picking) {
+    return (
+      <CataloguePicker
+        onPick={(item) => {
+          setPicking(false);
+          onAdd(lineDraftFromItem(newLineKey(), item, currentLang(), group), 'quantity');
+        }}
+        onClose={() => setPicking(false)}
+      />
+    );
+  }
+  return (
+    <div className="card-actions">
+      <button type="button" className="btn" onClick={() => setPicking(true)} disabled={full}>
+        <Icon n="item" s={14} />
+        {t('lines.addFromCatalogue')}
+      </button>
+      <button type="button" className="btn" onClick={() => onAdd(emptyLineDraft(newLineKey(), group), 'name')} disabled={full}>
+        <Icon n="plus" s={14} />
+        {t('lines.addFree')}
+      </button>
+      {children}
+    </div>
+  );
+}
+
+interface GroupProps {
+  group: GroupDraft;
+  pos: string;
+  /** The lines that can be read already, after their discounts */
+  total: Cents;
+  error: string | undefined;
+  first: boolean;
+  last: boolean;
+  onRename: (title: string) => void;
+  onMove: (by: -1 | 1) => void;
+  onUngroup: () => void;
+  children: ReactNode;
+}
+
+/** A group of lines (F39): its title, its lines and its sum */
+function GroupFields({ group, pos, total, error, first, last, onRename, onMove, onUngroup, children }: GroupProps) {
+  const legendId = useId();
+  return (
+    <fieldset className="line-group" data-group={group.key} aria-labelledby={legendId}>
+      <legend id={legendId} className="visually-hidden">
+        {t('lines.group', { pos })}
+      </legend>
+      <div className="line-group-head">
+        <span className="line-no" aria-hidden="true">
+          {pos}
+        </span>
+        <TextField className="l-group" label={t('lines.groupTitle')} value={group.title} onChange={onRename} error={error} required maxLength={DOCUMENT_LIMITS.groupTitle} />
+        <div className="l-actions">
+          <button type="button" className="icon-btn l-up" onClick={() => onMove(-1)} disabled={first} aria-label={t('lines.groupUp', { pos })}>
+            <Icon n="chevU" s={14} />
+          </button>
+          <button type="button" className="icon-btn l-down" onClick={() => onMove(1)} disabled={last} aria-label={t('lines.groupDown', { pos })}>
+            <Icon n="chevD" s={14} />
+          </button>
+          <button type="button" className="icon-btn" onClick={onUngroup} aria-label={t('lines.ungroup', { pos })} title={t('lines.ungroup', { pos })}>
+            <Icon n="x" s={14} />
+          </button>
+        </div>
+      </div>
+      {children}
+      <p className="line-group-total">
+        <span>{t('lines.groupTotal', { title: group.title.trim() || pos })}</span>
+        <span className="num">{formatCents(total, currentLang())}</span>
+      </p>
+    </fieldset>
+  );
+}
+
 interface LineProps {
   line: LineDraft;
   index: number;
+  /** The number of the line as the document shows it */
+  pos: string;
   last: boolean;
   withoutVat: boolean;
   errorFor: Props['errorFor'];
@@ -140,9 +276,8 @@ interface LineProps {
   onRemove: () => void;
 }
 
-function LineFields({ line, index, last, withoutVat, errorFor, onChange, onMove, onRemove }: LineProps) {
+function LineFields({ line, index, pos: n, last, withoutVat, errorFor, onChange, onMove, onRemove }: LineProps) {
   const lang = currentLang();
-  const n = index + 1;
   const e = (field: Parameters<typeof linePath>[1]) => errorFor(linePath(index, field));
   const net = draftLineNet(line, lang);
   const legendId = useId();
@@ -192,10 +327,10 @@ function LineFields({ line, index, last, withoutVat, errorFor, onChange, onMove,
         <TextArea className="l-description" label={t('lines.description')} value={line.description} onChange={(description) => onChange({ description })} error={e('description')} maxLength={ITEM_LIMITS.description} rows={2} />
         <DiscountFields value={line} onChange={onChange} error={e('discountValue')} className="l-discount" label={t('lines.discount')} />
         <div className="l-actions">
-          <button type="button" className="icon-btn" onClick={() => onMove(-1)} disabled={index === 0} aria-label={t('lines.moveUp', { n })}>
+          <button type="button" className="icon-btn l-up" onClick={() => onMove(-1)} disabled={index === 0} aria-label={t('lines.moveUp', { n })}>
             <Icon n="chevU" s={14} />
           </button>
-          <button type="button" className="icon-btn" onClick={() => onMove(1)} disabled={last} aria-label={t('lines.moveDown', { n })}>
+          <button type="button" className="icon-btn l-down" onClick={() => onMove(1)} disabled={last} aria-label={t('lines.moveDown', { n })}>
             <Icon n="chevD" s={14} />
           </button>
           <button type="button" className="icon-btn" onClick={onRemove} aria-label={t('lines.remove', { n })}>

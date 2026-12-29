@@ -99,7 +99,7 @@ describe('readQuote with discounts', () => {
   it('a draft made from a quote reads back with the same discounts', () => {
     const q = sampleQuote({ discount: percent(500), lines: [sampleLine({ discount: amount(100) })] });
     const r = readQuote(draftFromQuote('c1', q, 'de', key), 'de', false);
-    expect(r.ok && r.value.content).toEqual({ date: q.date, validUntil: q.validUntil, subject: q.subject, introText: q.introText, closingText: q.closingText, lines: q.lines, discount: q.discount });
+    expect(r.ok && r.value.content).toEqual({ date: q.date, validUntil: q.validUntil, subject: q.subject, introText: q.introText, closingText: q.closingText, lines: q.lines, groupTotalsOnly: false, discount: q.discount });
   });
 });
 

@@ -3,6 +3,7 @@
 
 import { documentTotals, lineTotal, type DocumentLine, type DocumentTotals } from '../domain/document';
 import { toLocalDate } from '../domain/dates';
+import { blockTotal, documentBlocks, groupSummary } from '../domain/lineGroups';
 import { formatIban } from '../domain/iban';
 import { dueDate, invoiceTotals, vatNote, type IssuedInfo } from '../domain/invoice';
 import { claimTotal, SPREAD_BP } from '../domain/dunning';
@@ -51,6 +52,22 @@ export interface TableRow {
   total: string;
 }
 
+/** A group of lines (F39): its title above the rows `from` to `to`, its sum below them */
+export interface GroupSpan {
+  from: number;
+  to: number;
+  pos: string;
+  title: string;
+  totalLabel: string;
+  total: string;
+}
+
+/** The sums of the groups once more, above the totals */
+export interface GroupOverview {
+  heading: string;
+  rows: { pos: string; title: string; total: string }[];
+}
+
 export interface TotalRow {
   label: string;
   value: string;
@@ -83,6 +100,10 @@ export interface DocumentContent {
     /** False when the document charges no VAT: then there is no rate column */
     showRate: boolean;
     rows: TableRow[];
+    /** The groups of the rows in order; empty when the document has none */
+    groups: GroupSpan[];
+    /** Null when there is nothing to sum up: no groups, or a single one with every line */
+    summary: GroupOverview | null;
   };
   totals: TotalRow[];
   /** Paragraphs after the totals: the note on VAT, payment, the cancelled invoice, the replaced quote or validity */
@@ -195,6 +216,23 @@ export const NOTE_KEY = {
   notTaxable: 'totals.notTaxable',
 } as const satisfies Record<NonNullable<ReturnType<typeof vatNote>>, MessageKey>;
 
+const groupSpans = (blocks: ReturnType<typeof documentBlocks>, lang: Lang): GroupSpan[] =>
+  blocks.flatMap((b) => {
+    const from = b.lines[0]?.index;
+    if (b.group === null || from === undefined) return [];
+    const { pos, group: title } = b;
+    return [{ from, to: from + b.lines.length - 1, pos, title, totalLabel: tIn(lang, 'pdf.groupTotal', { pos, title }), total: formatCents(blockTotal(b), lang) }];
+  });
+
+function groupOverview(lines: readonly DocumentLine[], lang: Lang): GroupOverview | null {
+  const sums = groupSummary(lines);
+  if (sums.length < 2) return null;
+  return {
+    heading: tIn(lang, 'pdf.groupSummary'),
+    rows: sums.map((g) => ({ pos: g.pos, title: g.title || tIn(lang, 'pdf.groupRest'), total: formatCents(g.total, lang) })),
+  };
+}
+
 /** With a discount, the lines are shown before it, then the net amount (F23) */
 function totalRows(totals: DocumentTotals, withVat: boolean, lang: Lang): TotalRow[] {
   const money = (c: TaxTotals['net']) => formatCents(c, lang);
@@ -250,15 +288,17 @@ export function documentContent(src: PdfSource): DocumentContent {
   const date = formatDate(doc.date, lang);
   const customerName = customer?.name ?? '';
 
-  const rows: TableRow[] = doc.lines.map((l, i) => ({
-    pos: String(i + 1),
+  const blocks = documentBlocks(doc.lines);
+  const hidesPrices = (l: DocumentLine) => !isInvoice && doc.groupTotalsOnly && l.group !== '';
+  const rows: TableRow[] = blocks.flatMap((b) => b.lines).map(({ line: l, pos }) => ({
+    pos,
     name: l.name,
     description: nonEmpty([l.description, lineDiscountText(l, lang)]).join(' · '),
     quantity: formatQuantity(l.quantity, lang),
     unit: unitTextIn(lang, l.unit),
-    price: formatCents(l.unitPrice, lang),
+    price: hidesPrices(l) ? '' : formatCents(l.unitPrice, lang),
     rate: note ? '' : formatRate(l.vatRate, lang),
-    total: formatCents(lineTotal(l), lang),
+    total: hidesPrices(l) ? '' : formatCents(lineTotal(l), lang),
   }));
 
   const notes: string[] = [];
@@ -290,6 +330,8 @@ export function documentContent(src: PdfSource): DocumentContent {
       headers: tableHeaders(lang),
       showRate: !note,
       rows,
+      groups: groupSpans(blocks, lang),
+      summary: groupOverview(doc.lines, lang),
     },
     totals: totalRows(totals, !note, lang),
     notes: nonEmpty(notes),
@@ -419,7 +461,7 @@ export function dunningContent(src: DunningSource): DocumentContent {
     subject: tIn(lang, 'pdf.dunningSubject', { number, date: invoiceDate }),
     intro: tIn(lang, 'pdf.dunningIntro'),
     organiser: null,
-    table: { headers: tableHeaders(lang), showRate: false, rows: [] },
+    table: { headers: tableHeaders(lang), showRate: false, rows: [], groups: [], summary: null },
     totals,
     notes: nonEmpty(notes),
     closing: tIn(lang, 'pdf.dunningRegards'),

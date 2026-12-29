@@ -86,8 +86,10 @@ export interface PrecedingInvoice {
 
 /** An invoice line (BG-25) */
 export interface EInvoiceLine {
-  /** BT-126 */
+  /** BT-126: the number of the line as the PDF shows it, "2.1" in a group (F39) */
   id: string;
+  /** BT-127: the title of the group; empty for a line without one */
+  note: string;
   /** BT-153 */
   name: string;
   /** BT-154 */

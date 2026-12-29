@@ -1,3 +1,4 @@
+import { recordSha256 } from '../../src/data/integrity';
 import { describe, expect, it } from 'vitest';
 import { classifyError } from '../../src/data/repository';
 import { InvalidFileError, MIGRATED_ACCOUNT_ID, migrate, MIGRATIONS, NewerSchemaError, unchanged, upgrade, type Migration } from '../../src/data/migrations';
@@ -34,8 +35,8 @@ const companyV1 = (): Record<string, unknown> => ({
 
 describe('migrate', () => {
   it('reads the current version', () => {
-    expect(SCHEMA_VERSION).toBe(21);
-    expect(migrate('company', company()).schemaVersion).toBe(21);
+    expect(SCHEMA_VERSION).toBe(22);
+    expect(migrate('company', company()).schemaVersion).toBe(22);
   });
 
   it('a file without version counts as version 1', () => {
@@ -452,6 +453,37 @@ describe('version 18 → 19: the details of an event (F32) and its organiser (F3
 
   it('an app that knows only version 18 refuses an invoice of version 19, so it never drops the details of an event or its organiser', () => {
     expect(() => upgrade('document', { ...draft, schemaVersion: 19 }, MIGRATIONS.document, 18)).toThrow(NewerSchemaError);
+  });
+});
+
+describe('version 21 → 22: groups of lines (F39)', () => {
+  const asV21 = (file: object) => {
+    const { groupTotalsOnly: _g, ...raw } = JSON.parse(JSON.stringify(file)) as Record<string, unknown> & { lines: Record<string, unknown>[] };
+    return { ...raw, lines: raw.lines.map(({ group: _group, ...l }) => l), schemaVersion: 21 } as Record<string, unknown>;
+  };
+  const customer = makeContact(sampleContact());
+  const quote = makeQuote(customer.id, sampleQuote());
+  const invoice = makeInvoice(customer.id, sampleCompany().bank.defaultAccountId, sampleInvoice(), null);
+
+  it('the lines have no group, a quote shows every price, and nothing else changes', () => {
+    expect(migrate('document', asV21(quote))).toEqual(quote);
+    expect(migrate('document', asV21(invoice))).toEqual(invoice);
+    expect(migrate('document', asV21(invoice))).not.toHaveProperty('groupTotalsOnly');
+  });
+
+  it('an issued document keeps the hash of its record, which is of the file before the step', () => {
+    const raw = asV21({ ...invoice, issued: sampleIssued() });
+    const hash = recordSha256(raw);
+    const file = { ...raw, issued: { ...(raw['issued'] as object), recordSha256: hash } };
+    expect((migrate('document', file) as InvoiceFile).issued?.recordSha256).toBe(hash);
+    expect(recordSha256(file)).toBe(hash);
+  });
+
+  it('refuses a title that is too long or no text, and an app of version 21 refuses the new version', () => {
+    for (const group of ['x'.repeat(201), 5, null]) {
+      expect(() => migrate('document', { ...quote, lines: [{ ...quote.lines[0], group }] })).toThrow(InvalidFileError);
+    }
+    expect(() => upgrade('document', { ...quote }, MIGRATIONS.document, 21)).toThrow(NewerSchemaError);
   });
 });
 
@@ -973,11 +1005,11 @@ describe('version 8 → 9: the language of the documents (F05)', () => {
 
 // Template for the next format change: write the step, test it here with `upgrade(kind, raw, steps, target)`,
 // then add it to MIGRATIONS and increase SCHEMA_VERSION.
-describe('migration template (version 21 → 22, not in use)', () => {
+describe('migration template (version 22 → 23, not in use)', () => {
   const steps: Migration[] = [
     ...MIGRATIONS.company,
     {
-      from: 21,
+      from: 22,
       up: (raw) => {
         const defaults = raw['invoiceDefaults'] as Record<string, unknown>;
         return { ...raw, invoiceDefaults: { ...defaults, example: ['a', 'b'] } };
@@ -986,13 +1018,13 @@ describe('migration template (version 21 → 22, not in use)', () => {
   ];
 
   it('runs the step and sets the new version', () => {
-    const doc = upgrade('company', company(), steps, 22);
-    expect(doc['schemaVersion']).toBe(22);
+    const doc = upgrade('company', company(), steps, 23);
+    expect(doc['schemaVersion']).toBe(23);
     expect((doc['invoiceDefaults'] as Record<string, unknown>)['example']).toEqual(['a', 'b']);
   });
 
   it('runs every step from an older version', () => {
-    const doc = upgrade('company', companyV1(), steps, 22);
+    const doc = upgrade('company', companyV1(), steps, 23);
     expect((doc['bank'] as Record<string, unknown>)['defaultAccountId']).toBe(MIGRATED_ACCOUNT_ID);
     expect((doc['invoiceDefaults'] as Record<string, unknown>)['quotePattern']).toBe('AN-{YYYY}-{NNNN}');
     expect((doc['invoiceDefaults'] as Record<string, unknown>)['example']).toEqual(['a', 'b']);
@@ -1000,10 +1032,10 @@ describe('migration template (version 21 → 22, not in use)', () => {
 
   it('a kind whose format did not change gets an empty step', () => {
     const raw = company();
-    expect(upgrade('company', raw, [unchanged(21)], 22)).toEqual({ ...raw, schemaVersion: 22 });
+    expect(upgrade('company', raw, [unchanged(22)], 23)).toEqual({ ...raw, schemaVersion: 23 });
   });
 
   it('fails when a step is missing', () => {
-    expect(() => upgrade('company', company(), [], 22)).toThrow(InvalidFileError);
+    expect(() => upgrade('company', company(), [], 23)).toThrow(InvalidFileError);
   });
 });

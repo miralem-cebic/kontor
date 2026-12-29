@@ -222,7 +222,7 @@ src/
 - Checks are structural plus what other code relies on for safety: IDs (`isValidId`), the logo file name (must match its hash and type), the number patterns (they produce file names). A value that is wrong but safe (an IBAN with a wrong check digit) passes and is reported by the forms.
 - `switch` over a union must be exhaustive (`@typescript-eslint/switch-exhaustiveness-check`), and a promise must be awaited, returned or explicitly discarded with `void` (`@typescript-eslint/no-floating-promises`). Both apply to `src/` and are type-aware.
 
-## Data format (schema version 17)
+## Data format (schema version 22)
 
 The format is described for people who keep their data, in [docs/data-format.md](docs/data-format.md). What follows is the detail for the code.
 

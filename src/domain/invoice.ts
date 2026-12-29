@@ -10,7 +10,7 @@ import { Checker, TEXT_LIMITS, type FieldError } from './check';
 import type { CompanyProfile } from './company';
 import { CONTACT_LIMITS, type ContactProfile } from './contact';
 import { addDays, isIsoDate, isTimeOfDay } from './dates';
-import { documentTotals, draftFromLine, linesReadable, readDocumentDiscount, readLines, type DocumentLine, type DocumentTotals, type LineDraft, type LineFieldPath } from './document';
+import { documentTotals, draftsFromLines, linesReadable, readDocumentDiscount, readLines, type DocumentLine, type DocumentTotals, type LineDraft, type LineFieldPath } from './document';
 import { discountDraft, NO_DISCOUNT_DRAFT, type Discount, type DiscountDraft } from './discount';
 import { cents, quantity, type Cents, type MoneyLocale } from './money';
 import type { QuoteContent } from './quote';
@@ -313,7 +313,7 @@ export function draftFromInvoice(parties: InvoiceParties, inv: InvoiceContent, l
     subject: inv.subject,
     introText: inv.introText,
     closingText: inv.closingText,
-    lines: inv.lines.map((l) => draftFromLine(newKey(), l, locale)),
+    lines: draftsFromLines(inv.lines, locale, newKey),
     ...discountDraft(inv.discount, locale),
   };
 }
@@ -325,7 +325,7 @@ export function draftFromInvoice(parties: InvoiceParties, inv: InvoiceContent, l
 export const invoiceDraftFromQuote = (base: InvoiceDraft, quote: QuoteContent, locale: MoneyLocale, newKey: () => string): InvoiceDraft => ({
   ...base,
   subject: quote.subject,
-  lines: quote.lines.map((l) => draftFromLine(newKey(), l, locale)),
+  lines: draftsFromLines(quote.lines, locale, newKey),
   ...discountDraft(quote.discount, locale),
 });
 

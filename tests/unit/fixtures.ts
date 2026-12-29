@@ -131,6 +131,7 @@ export const samplePayout = (accountId: string, payerId: string, over: Partial<P
 });
 
 export const sampleLine = (over: Partial<DocumentLine> = {}): DocumentLine => ({
+  group: '',
   name: 'Webdesign',
   description: '',
   quantity: quantity(12_500),
@@ -149,6 +150,7 @@ export const sampleQuote = (over: Partial<QuoteContent> = {}): QuoteContent => (
   introText: 'Sehr geehrte Damen und Herren,',
   closingText: '',
   lines: [sampleLine(), sampleLine({ name: 'Lektorat', quantity: quantity(1000), unit: 'LS', unitPrice: cents(30000), vatRate: basisPoints(700) })],
+  groupTotalsOnly: false,
   discount: NO_DISCOUNT,
   ...over,
 });

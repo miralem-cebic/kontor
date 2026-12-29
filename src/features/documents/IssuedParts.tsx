@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { lineTotal, type DocumentLine, type DocumentTotals } from '../../domain/document';
+import { blockTotal, documentBlocks } from '../../domain/lineGroups';
 import type { VatNote } from '../../domain/invoice';
 import { formatCents, formatQuantity } from '../../domain/money';
 import { currentLang, t } from '../../i18n';
@@ -38,21 +39,34 @@ export function IssuedLines({ id, lines, totals, note }: { id: string; lines: re
             </th>
           </tr>
         </thead>
-        <tbody>
-          {lines.map((l, i) => (
-            <tr key={i}>
-              <td>
-                {l.name}
-                {l.description && <small className="f-hint issued-desc">{l.description}</small>}
-                {l.discount.kind !== 'none' && <small className="f-hint issued-desc">{`${t('lines.discount')} ${discountText(l.discount, lang)}`}</small>}
-              </td>
-              <td className="num">{formatQuantity(l.quantity, lang)}</td>
-              <td>{unitText(l.unit)}</td>
-              <td className="num">{formatCents(l.unitPrice, lang)}</td>
-              <td className="num">{formatCents(lineTotal(l), lang)}</td>
-            </tr>
-          ))}
-        </tbody>
+        {documentBlocks(lines).map((block, b) => (
+          <tbody key={b}>
+            {block.group !== null && (
+              <tr>
+                <th scope="rowgroup" colSpan={5}>{`${block.pos} ${block.group}`}</th>
+              </tr>
+            )}
+            {block.lines.map(({ line: l, index }) => (
+              <tr key={index}>
+                <td>
+                  {l.name}
+                  {l.description && <small className="f-hint issued-desc">{l.description}</small>}
+                  {l.discount.kind !== 'none' && <small className="f-hint issued-desc">{`${t('lines.discount')} ${discountText(l.discount, lang)}`}</small>}
+                </td>
+                <td className="num">{formatQuantity(l.quantity, lang)}</td>
+                <td>{unitText(l.unit)}</td>
+                <td className="num">{formatCents(l.unitPrice, lang)}</td>
+                <td className="num">{formatCents(lineTotal(l), lang)}</td>
+              </tr>
+            ))}
+            {block.group !== null && (
+              <tr className="issued-group-total">
+                <td colSpan={4}>{t('lines.groupTotal', { title: block.group })}</td>
+                <td className="num">{formatCents(blockTotal(block), lang)}</td>
+              </tr>
+            )}
+          </tbody>
+        ))}
       </table>
       <Totals totals={totals} note={note} />
     </section>

@@ -7,7 +7,7 @@
 import type { Result } from '../data/result';
 import { Checker, type FieldError } from './check';
 import { addDays, isIsoDate } from './dates';
-import { draftFromLine, linesReadable, readDocumentDiscount, readLines, type DocumentLine, type LineDraft, type LineFieldPath } from './document';
+import { draftsFromLines, linesReadable, readDocumentDiscount, readLines, type DocumentLine, type LineDraft, type LineFieldPath } from './document';
 import { discountDraft, NO_DISCOUNT_DRAFT, type Discount, type DiscountDraft } from './discount';
 import type { MoneyLocale } from './money';
 
@@ -23,6 +23,8 @@ export interface QuoteContent {
   /** Text below the lines (conditions, closing); empty when not given */
   closingText: string;
   lines: DocumentLine[];
+  /** Shows no prices for the lines in a group, only the sum of the group (F39) */
+  groupTotalsOnly: boolean;
   /** The discount of the whole document (F23); NO_DISCOUNT when there is none */
   discount: Discount;
 }
@@ -43,6 +45,7 @@ export interface QuoteDraft extends DiscountDraft {
   introText: string;
   closingText: string;
   lines: LineDraft[];
+  groupTotalsOnly: boolean;
 }
 
 export type QuoteField = Exclude<keyof QuoteDraft, 'lines'> | 'lines' | LineFieldPath;
@@ -56,6 +59,7 @@ export const emptyQuoteDraft = (today: string): QuoteDraft => ({
   introText: '',
   closingText: '',
   lines: [],
+  groupTotalsOnly: false,
   ...NO_DISCOUNT_DRAFT,
 });
 
@@ -67,7 +71,8 @@ export const draftFromQuote = (customerId: string, q: QuoteContent, locale: Mone
   subject: q.subject,
   introText: q.introText,
   closingText: q.closingText,
-  lines: q.lines.map((l) => draftFromLine(newKey(), l, locale)),
+  lines: draftsFromLines(q.lines, locale, newKey),
+  groupTotalsOnly: q.groupTotalsOnly,
   ...discountDraft(q.discount, locale),
 });
 
@@ -92,7 +97,7 @@ export function readQuote(d: QuoteDraft, locale: MoneyLocale, smallBusiness: boo
   const closingText = c.optionalText('closingText', d.closingText, QUOTE_LIMITS.text);
   const lines = readLines(c, d.lines, locale, smallBusiness);
   const discount = readDocumentDiscount(c, 'discountValue', d, lines, smallBusiness, linesReadable(c), locale);
-  return c.done(() => ({ customerId: d.customerId, content: { date: d.date, validUntil: d.validUntil, subject, introText, closingText, lines, discount } }));
+  return c.done(() => ({ customerId: d.customerId, content: { date: d.date, validUntil: d.validUntil, subject, introText, closingText, lines, groupTotalsOnly: d.groupTotalsOnly, discount } }));
 }
 
 /* ---------- Ready to finalize ---------- */

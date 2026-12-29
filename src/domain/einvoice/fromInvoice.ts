@@ -8,6 +8,7 @@ import type { ContactProfile } from '../contact';
 import { discountOff } from '../discount';
 import { lineSubtotal, lineTotal, type DocumentLine } from '../document';
 import { dueDate, invoiceTotals, vatNote, type InvoiceContent, type IssuedInfo, type VatNote } from '../invoice';
+import { documentBlocks } from '../lineGroups';
 import { negate, subtract, sum, type Cents } from '../money';
 import { hasValidLeitwegCheckDigits } from '../taxIds';
 import { ZERO_RATE } from '../vat';
@@ -103,7 +104,7 @@ export function toEInvoice({ content, issued, cancels }: EInvoiceSource, texts: 
   const { leitwegId } = content;
 
   const totals = invoiceTotals(content, company.tax.vat.kind === 'smallBusiness');
-  const lines = content.lines.map((l, i) => toLine(l, i, note !== null));
+  const lines = documentBlocks(content.lines).flatMap((b) => b.lines.map(({ line, pos }) => toLine(line, pos, note !== null)));
   const allowances = documentAllowances(content, lines, totals.byRate);
   const sumOf = (charge: boolean): Cents => sum(allowances.filter((a) => a.charge === charge).map((a) => a.amount));
   return ok({
@@ -159,11 +160,12 @@ function reduction(base: Cents, off: Cents, percent: { rate: DocumentAllowance['
   return { charge, amount: positive(off), percent: percent && { rate: percent.rate, base: positive(base) } };
 }
 
-function toLine(l: DocumentLine, index: number, withoutVat: boolean): EInvoiceLine {
+function toLine(l: DocumentLine, pos: string, withoutVat: boolean): EInvoiceLine {
   const base = lineSubtotal(l);
   const off = discountOff(base, l.discount);
   return {
-    id: String(index + 1),
+    id: pos,
+    note: l.group,
     name: l.name,
     description: l.description,
     quantity: l.quantity,

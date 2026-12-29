@@ -389,6 +389,7 @@ const discountCheck: Check<Discount> = variant<Discount>({
 /** The line amount must stay in range: every total of the document is then an exact integer. A discount takes off no more than the line. */
 const documentLine: Check<DocumentLine> = (v, path) => {
   const line = objectOf<DocumentLine>({
+    group: text(DOCUMENT_LIMITS.groupTitle),
     name: text(ITEM_LIMITS.name),
     description: text(ITEM_LIMITS.description),
     quantity: lineQuantity,
@@ -462,6 +463,7 @@ const quoteFields = objectOf<QuoteFile>({
   introText: text(QUOTE_LIMITS.text),
   closingText: text(QUOTE_LIMITS.text),
   lines: listOf(documentLine, DOCUMENT_LIMITS.lines),
+  groupTotalsOnly: bool,
   discount: discountCheck,
   issued: nullable(issued),
   revises: nullable(revisedQuote),

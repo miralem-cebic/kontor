@@ -137,7 +137,7 @@ test('invoices: defaults from the customer, period of service, tax treatment, pa
 
   const [file] = await readDocuments(page);
   expect(file).toMatchObject({
-    schemaVersion: 21,
+    schemaVersion: 22,
     kind: 'invoice',
     quoteId: null,
     date: isoToday(),
@@ -150,7 +150,7 @@ test('invoices: defaults from the customer, period of service, tax treatment, pa
     accountId: expect.any(String),
     issued: null,
     cancels: null,
-    lines: [{ name: 'Webdesign', description: '', quantity: 10000, unit: 'HUR', unitPrice: 8500, vatRate: 1900 }],
+    lines: [{ group: '', name: 'Webdesign', description: '', quantity: 10000, unit: 'HUR', unitPrice: 8500, vatRate: 1900 }],
     deletedAt: null,
   });
 
@@ -475,7 +475,7 @@ test('an event invoice: time, place, ticket, participant and the organiser, kept
 
   const [file] = await readDocuments(page);
   expect(file).toMatchObject({
-    schemaVersion: 21,
+    schemaVersion: 22,
     serviceTime: { start: '09:00', end: '16:00' },
     serviceLocation: 'Kongresszentrum, Wertheim',
     ticketNumber: 'T-4711',

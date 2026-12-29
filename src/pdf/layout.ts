@@ -3,7 +3,7 @@
 // page with its header repeated, and a footer on every page. Pure: the width of a text comes from `Metrics`, so the
 // layout can be tested without a PDF. Coordinates are points from the top left corner; y of a text is its baseline.
 
-import type { DocumentContent, TableRow } from './content';
+import type { DocumentContent, GroupSpan, TableRow } from './content';
 
 export type FontKind = 'regular' | 'bold';
 export type Tone = 'text' | 'muted' | 'rule' | 'watermark';
@@ -115,9 +115,10 @@ interface Column {
 
 const COLUMN_GAP = 2.5 * MM;
 
-function columns(showRate: boolean): { col: Column; x: number }[] {
+/** `grouped`: the numbers are longer ("12.10"), so their column is wider */
+function columns(showRate: boolean, grouped: boolean): { col: Column; x: number }[] {
   const fixed: Column[] = [
-    { key: 'pos', width: 9 * MM, align: 'left' },
+    { key: 'pos', width: (grouped ? 13 : 9) * MM, align: 'left' },
     { key: 'name', width: 0, align: 'left' },
     { key: 'quantity', width: 16 * MM, align: 'right' },
     { key: 'unit', width: 21 * MM, align: 'left' },
@@ -310,7 +311,7 @@ function rowLines(row: TableRow, nameWidth: number, m: Metrics): { name: string[
 export function layoutDocument(c: DocumentContent, m: Metrics, options: { logo: boolean }): Layout {
   const foot = footer(c, m);
   const bodyBottom = foot.top - 5 * MM;
-  const cols = columns(c.table.showRate);
+  const cols = columns(c.table.showRate, c.table.groups.length > 0);
   const nameCol = cols.find((p) => p.col.key === 'name');
   const nameWidth = nameCol?.col.width ?? 0;
   const headerHeight = lineHeight(SIZE.table) + 2 * MM;
@@ -327,6 +328,27 @@ export function layoutDocument(c: DocumentContent, m: Metrics, options: { logo: 
     }
     flow.y += lineHeight(SIZE.table) + 0.5 * MM;
     flow.add({ kind: 'rule', x1: LEFT, y1: flow.y, x2: RIGHT, y2: flow.y, width: 0.6, tone: 'rule' });
+    flow.y += 1.5 * MM;
+  }
+
+  // the groups of the lines (F39): a title above the first row and a sum below the last, both bold
+  const nameX = nameCol?.x ?? LEFT;
+  const totalLabelWidth = RIGHT - nameX - 30 * MM;
+  const groupStarts = new Map(c.table.groups.map((g) => [g.from, g]));
+  const groupEnds = new Map(c.table.groups.map((g) => [g.to, g]));
+  const titleLines = (g: GroupSpan) => wrap(g.title, RIGHT - nameX, 'bold', SIZE.table, m);
+  const totalLines = (g: GroupSpan) => wrap(g.totalLabel, totalLabelWidth, 'bold', SIZE.table, m);
+  const groupHeight = (lines: string[]) => lines.length * lineHeight(SIZE.table) + 2.5 * MM;
+
+  function groupRow(lines: string[], pos: string, total: string) {
+    flow.ensure(groupHeight(lines));
+    flow.y += 1 * MM;
+    if (pos) flow.text(LEFT, pos, SIZE.table, 'bold');
+    if (total) flow.text(RIGHT - m.width(total, 'bold', SIZE.table), total, SIZE.table, 'bold');
+    for (const line of lines) {
+      flow.text(nameX, line, SIZE.table, 'bold');
+      flow.y += lineHeight(SIZE.table);
+    }
     flow.y += 1.5 * MM;
   }
 
@@ -350,13 +372,19 @@ export function layoutDocument(c: DocumentContent, m: Metrics, options: { logo: 
   // the lines
   if (c.table.rows.length > 0) {
     const firstRow = c.table.rows[0];
-    flow.ensure(headerHeight + (firstRow ? rowLines(firstRow, nameWidth, m).height : 0));
+    const firstGroup = groupStarts.get(0);
+    flow.ensure(headerHeight + (firstGroup ? groupHeight(titleLines(firstGroup)) : 0) + (firstRow ? rowLines(firstRow, nameWidth, m).height : 0));
     tableHeader();
     inTable = true;
-    for (const row of c.table.rows) {
+    for (const [i, row] of c.table.rows.entries()) {
       const lines = rowLines(row, nameWidth, m);
-      // a row stays on one page unless it is longer than a whole page
-      if (lines.height > flow.room && lines.height <= bodyBottom - 22 * MM - headerHeight) flow.newPage();
+      const starts = groupStarts.get(i);
+      const ends = groupEnds.get(i);
+      // a row stays on one page unless it is longer than a whole page, with the title of its group above the first row
+      // and the sum below the last one
+      const height = lines.height + (starts ? groupHeight(titleLines(starts)) : 0) + (ends ? groupHeight(totalLines(ends)) : 0);
+      if (height > flow.room && height <= bodyBottom - 22 * MM - headerHeight) flow.newPage();
+      if (starts) groupRow(titleLines(starts), starts.pos, '');
       const top = flow.y;
       for (const { col, x } of cols) {
         if (col.key === 'name') continue;
@@ -377,10 +405,21 @@ export function layoutDocument(c: DocumentContent, m: Metrics, options: { logo: 
       flow.y = Math.max(flow.y, top) + 1.2 * MM;
       flow.add({ kind: 'rule', x1: LEFT, y1: flow.y, x2: RIGHT, y2: flow.y, width: 0.3, tone: 'rule' });
       flow.y += 0.8 * MM;
+      if (ends) {
+        groupRow(totalLines(ends), '', ends.total);
+        flow.y += 2 * MM;
+      }
     }
     inTable = false;
     flow.y += 2 * MM;
   }
+
+  // the sums of the groups once more, on one page with the totals when they fit
+  const { summary } = c.table;
+  const summaryRows = summary?.rows.map((r) => ({ ...r, lines: wrap(r.title, totalLabelWidth, 'regular', SIZE.total, m) })) ?? [];
+  const summaryHead = lineHeight(SIZE.subject) + 2 * MM;
+  const summaryRowHeight = (r: { lines: string[] }) => Math.max(r.lines.length, 1) * lineHeight(SIZE.total) + 1 * MM;
+  const summaryHeight = summary ? 4 * MM + summaryHead + summaryRows.reduce((sum, r) => sum + summaryRowHeight(r), 0) + 3 * MM : 0;
 
   // the totals stay together, right aligned
   const labelX = RIGHT - 95 * MM;
@@ -390,6 +429,24 @@ export function layoutDocument(c: DocumentContent, m: Metrics, options: { logo: 
     return { ...t, size, labels: wrap(t.label, labelWidth, t.grand ? 'bold' : 'regular', size, m) };
   });
   const totalsHeight = totals.reduce((sum, t) => sum + t.labels.length * lineHeight(t.size) + (t.grand ? 2 * MM : 0.5 * MM), 0);
+  if (summary) {
+    flow.ensure(summaryHeight + totalsHeight <= bodyBottom - 22 * MM ? summaryHeight + totalsHeight : summaryHead + lineHeight(SIZE.total));
+    flow.y += 4 * MM;
+    flow.text(LEFT, summary.heading, SIZE.subject, 'bold');
+    flow.y += summaryHead;
+    for (const r of summaryRows) {
+      flow.ensure(summaryRowHeight(r));
+      flow.text(LEFT, r.pos, SIZE.total);
+      flow.text(RIGHT - m.width(r.total, 'regular', SIZE.total), r.total, SIZE.total);
+      for (const line of r.lines) {
+        flow.text(nameX, line, SIZE.total);
+        flow.y += lineHeight(SIZE.total);
+      }
+      flow.y += 1 * MM;
+    }
+    flow.add({ kind: 'rule', x1: LEFT, y1: flow.y, x2: RIGHT, y2: flow.y, width: 0.6, tone: 'rule' });
+    flow.y += 3 * MM;
+  }
   flow.ensure(totalsHeight);
   for (const t of totals) {
     const font: FontKind = t.grand ? 'bold' : 'regular';

@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Row, SelectField, TextArea, TextField } from '../../components/Field';
+import { CheckField, Row, SelectField, TextArea, TextField } from '../../components/Field';
 import { Icon } from '../../components/Icon';
 import { ExportCsvButton } from '../export/ExportCsvButton';
 import { JumpNav, type JumpSection } from '../../components/JumpNav';
@@ -394,6 +394,9 @@ function QuoteEditor({ quote, copyOf, revises, start, onDone, onCreateInvoice }:
               {t('lines.title')}
             </h2>
             <LinesEditor lines={draft.lines} onChange={(lines) => set({ lines })} errorFor={lineError} withoutVat={smallBusiness} />
+            {draft.lines.some((l) => l.group) && (
+              <CheckField label={t('lines.groupTotalsOnly')} hint={t('lines.groupTotalsOnlyHint')} checked={draft.groupTotalsOnly} onChange={(groupTotalsOnly) => set({ groupTotalsOnly })} />
+            )}
             <DocumentDiscount value={draft} onChange={set} error={e('discountValue')} />
             <Totals totals={totals} note={smallBusiness ? 'smallBusiness' : null} />
           </section>

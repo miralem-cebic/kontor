@@ -29,6 +29,8 @@ function changeText(c: LineChange): string {
       const { before, after } = c;
       const parts = c.fields.map((f: LineChangeField) => {
         switch (f) {
+          case 'group':
+            return t('versions.group', { from: before.group || '–', to: after.group || '–' });
           case 'description':
             return t('versions.description');
           case 'quantity':

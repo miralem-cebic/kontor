@@ -11,9 +11,9 @@ export const versionNumber = (firstNumber: string, version: number): string => `
 /* ---------- What changed ---------- */
 
 /** The fields of a line that can change between versions; a line with another name is another line */
-export type LineChangeField = 'description' | 'quantity' | 'unit' | 'unitPrice' | 'vatRate' | 'discount';
+export type LineChangeField = 'group' | 'description' | 'quantity' | 'unit' | 'unitPrice' | 'vatRate' | 'discount';
 /** The fields compared as they are; the discount is compared by its kind and value (sameDiscount) */
-const LINE_CHANGE_FIELDS = ['description', 'quantity', 'unit', 'unitPrice', 'vatRate'] as const satisfies readonly LineChangeField[];
+const LINE_CHANGE_FIELDS = ['group', 'description', 'quantity', 'unit', 'unitPrice', 'vatRate'] as const satisfies readonly LineChangeField[];
 
 export type LineChange =
   | { kind: 'added'; line: DocumentLine }
@@ -21,21 +21,24 @@ export type LineChange =
   | { kind: 'changed'; before: DocumentLine; after: DocumentLine; fields: LineChangeField[] };
 
 /**
- * What changed in the lines from one version to the next. Lines are matched by their name, lines of the same name in
- * their order; the order of the lines alone is no change. The result follows the lines of the new version, then the
+ * What changed in the lines from one version to the next. Lines are matched by their name, first within the same group
+ * (F39), lines of the same name in their order; the order of the lines alone is no change. The result follows the lines of the new version, then the
  * lines that were removed.
  */
 export function lineChanges(before: readonly DocumentLine[], after: readonly DocumentLine[]): LineChange[] {
   const unmatched = [...before];
+  const take = (matches: (b: DocumentLine) => boolean): DocumentLine | undefined => {
+    const i = unmatched.findIndex(matches);
+    return i < 0 ? undefined : unmatched.splice(i, 1)[0];
+  };
+  const inGroup = after.map((line) => take((b) => b.name === line.name && b.group === line.group));
   const changes: LineChange[] = [];
-  for (const line of after) {
-    const i = unmatched.findIndex((b) => b.name === line.name);
-    if (i < 0) {
+  for (const [i, line] of after.entries()) {
+    const old = inGroup[i] ?? take((b) => b.name === line.name);
+    if (!old) {
       changes.push({ kind: 'added', line });
       continue;
     }
-    const [old] = unmatched.splice(i, 1);
-    if (!old) continue;
     const fields: LineChangeField[] = LINE_CHANGE_FIELDS.filter((f) => old[f] !== line[f]);
     if (!sameDiscount(old.discount, line.discount)) fields.push('discount');
     if (fields.length > 0) changes.push({ kind: 'changed', before: old, after: line, fields });

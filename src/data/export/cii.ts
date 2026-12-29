@@ -108,7 +108,7 @@ const reduction = (r: Reduction, reason: string, category = ''): string =>
 const line = (l: EInvoiceLine, e: EInvoice): string =>
   node(
     'ram:IncludedSupplyChainTradeLineItem',
-    node('ram:AssociatedDocumentLineDocument', leaf('ram:LineID', l.id)),
+    node('ram:AssociatedDocumentLineDocument', leaf('ram:LineID', l.id), node('ram:IncludedNote', leaf('ram:Content', l.note))),
     node('ram:SpecifiedTradeProduct', leaf('ram:Name', l.name), leaf('ram:Description', l.description)),
     node('ram:SpecifiedLineTradeAgreement', node('ram:NetPriceProductTradePrice', leaf('ram:ChargeAmount', toDecimalString(l.unitPrice)))),
     node('ram:SpecifiedLineTradeDelivery', leaf('ram:BilledQuantity', toQuantityString(l.quantity), ` unitCode="${l.unit}"`)),

@@ -126,6 +126,7 @@ const QUOTE_MERGEABLE: Record<QuoteMergeableField, true> = {
   introText: true,
   closingText: true,
   lines: true,
+  groupTotalsOnly: true,
   discount: true,
   deletedAt: true,
 };

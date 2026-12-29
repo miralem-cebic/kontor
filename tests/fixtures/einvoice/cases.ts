@@ -33,6 +33,19 @@ const discounted = { lines: [sampleLine({ discount: { kind: 'percent', rate: bas
 
 export const E_INVOICE_CASES: readonly { name: string; invoice: () => IssuedInvoice }[] = [
   { name: 'two-rates', invoice: () => issuedInvoice() },
+  {
+    name: 'line-groups',
+    invoice: () =>
+      issuedInvoice({
+        lines: [
+          sampleLine({ group: 'Material', discount: { kind: 'percent', rate: basisPoints(1000) } }),
+          sampleLine({ group: 'Material', vatRate: reduced }),
+          sampleLine({ group: 'Arbeitslohn' }),
+          sampleLine({ name: 'Anfahrt' }),
+        ],
+        discount: { kind: 'percent', rate: basisPoints(500) },
+      }),
+  },
   { name: 'one-rate-19', invoice: () => issuedInvoice({ lines: [sampleLine()], service: { kind: 'date', date: '2026-10-30' } }) },
   { name: 'one-rate-7', invoice: () => issuedInvoice({ lines: [sampleLine({ vatRate: reduced })] }) },
   {

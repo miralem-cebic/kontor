@@ -26,6 +26,8 @@ import { DEFAULT_UNIT, type UnitCode } from './units';
 import { STANDARD_RATE, ZERO_RATE } from './vat';
 
 export interface DocumentLine {
+  /** The title of the group the line is in (F39, lineGroups.ts); empty for a line without one */
+  group: string;
   /** Line text (EN 16931 BT-153) */
   name: string;
   /** Longer text below the name (BT-154); empty when not given */
@@ -42,6 +44,8 @@ export interface DocumentLine {
 
 export const DOCUMENT_LIMITS = {
   lines: 200,
+  /** Characters of the title of a group */
+  groupTitle: 200,
   /** 999,999.999 units */
   maxQuantity: 999_999_999,
   /** The net amount of one line: 999,999,999.99 €. With at most 200 lines every sum stays an exact integer. */
@@ -68,9 +72,12 @@ const magnitude = (value: Cents): Cents => cents(Math.abs(value));
 
 /** Totals of a document: the lines before any discount, what the discounts took off, and the amounts per rate */
 export interface DocumentTotals extends TaxTotals {
-  /** The lines before any discount: the sum of their unit price × quantity */
+  /**
+   * The lines before any discount: the sum of their unit price × quantity. In a document with groups (F39) it is the sum
+   * of the lines after their own discounts, because that is what the sums of the groups add up to.
+   */
   subtotal: Cents;
-  /** What the discounts of the lines and of the document took off: subtotal − net. Negative for a cancellation. */
+  /** What the discounts took off that the subtotal does not have yet: subtotal − net. Negative for a cancellation. */
   discount: Cents;
 }
 
@@ -81,7 +88,7 @@ export interface DocumentTotals extends TaxTotals {
  */
 export const documentTotals = (lines: readonly DocumentLine[], withoutVat: boolean, discount: Discount): DocumentTotals => {
   const rateOf = (l: DocumentLine): BasisPoints => (withoutVat ? ZERO_RATE : l.vatRate);
-  const subtotal = sum(lines.map(lineSubtotal));
+  const subtotal = sum(lines.map(lines.some((l) => l.group !== '') ? lineTotal : lineSubtotal));
   const rates = [...new Set(lines.map(rateOf))].sort((a, b) => a - b);
   const netPerRate = rates.map((rate) => sum(lines.filter((l) => rateOf(l) === rate).map(lineTotal)));
   const documentDiscount = documentDiscountPerRate(netPerRate, discount);
@@ -98,9 +105,17 @@ export const hasNegativeRate = (t: TaxTotals): boolean => t.byRate.some((r) => r
 
 /* ---------- Drafts ---------- */
 
+/** A group in the editor (F39): the key tells it from others while its title is typed; the lines of a group share it */
+export interface GroupDraft {
+  key: string;
+  title: string;
+}
+
 export interface LineDraft extends DiscountDraft {
   /** Identifies the line in the editor while lines are added, moved and removed; not stored */
   key: string;
+  /** The group the line is in, or null */
+  group: GroupDraft | null;
   name: string;
   description: string;
   /** As typed, in the interface language */
@@ -116,8 +131,9 @@ export type LineField = Exclude<keyof LineDraft, 'key'>;
 export type LineFieldPath = `line.${number}.${LineField}`;
 export const linePath = (index: number, field: LineField): LineFieldPath => `line.${index}.${field}`;
 
-export const emptyLineDraft = (key: string): LineDraft => ({
+export const emptyLineDraft = (key: string, group: GroupDraft | null = null): LineDraft => ({
   key,
+  group,
   name: '',
   description: '',
   quantity: '1',
@@ -128,8 +144,9 @@ export const emptyLineDraft = (key: string): LineDraft => ({
 });
 
 /** A new line with the text, unit, price and rate of a catalogue item; the quantity starts at 1, no discount */
-export const lineDraftFromItem = (key: string, item: ItemProfile, locale: MoneyLocale): LineDraft => ({
+export const lineDraftFromItem = (key: string, item: ItemProfile, locale: MoneyLocale, group: GroupDraft | null = null): LineDraft => ({
   key,
+  group,
   name: item.name,
   description: item.description,
   quantity: '1',
@@ -139,8 +156,9 @@ export const lineDraftFromItem = (key: string, item: ItemProfile, locale: MoneyL
   ...NO_DISCOUNT_DRAFT,
 });
 
-export const draftFromLine = (key: string, l: DocumentLine, locale: MoneyLocale): LineDraft => ({
+const draftFromLine = (key: string, l: DocumentLine, locale: MoneyLocale, group: GroupDraft | null): LineDraft => ({
   key,
+  group,
   name: l.name,
   description: l.description,
   quantity: formatQuantity(l.quantity, locale),
@@ -150,8 +168,18 @@ export const draftFromLine = (key: string, l: DocumentLine, locale: MoneyLocale)
   ...discountDraft(l.discount, locale),
 });
 
+/** The lines of a document for the editor; `newKey` gives every line and every group a key */
+export function draftsFromLines(lines: readonly DocumentLine[], locale: MoneyLocale, newKey: () => string): LineDraft[] {
+  let group: GroupDraft | null = null;
+  return lines.map((l) => {
+    if (l.group !== (group?.title ?? '')) group = l.group ? { key: newKey(), title: l.group } : null;
+    return draftFromLine(newKey(), l, locale, group);
+  });
+}
+
 /**
- * Checks the lines of a document draft; errors name the line and its field ("line.2.unitPrice"). Once every line
+ * Checks the lines of a document draft; errors name the line and its field ("line.2.unitPrice"). The title of a group is
+ * checked at its first line. Once every line
  * can be read, their sums must not be negative (`hasNegativeRate`); without VAT all lines are summed together.
  */
 export function readLines<F extends string>(
@@ -162,6 +190,8 @@ export function readLines<F extends string>(
 ): DocumentLine[] {
   if (drafts.length > DOCUMENT_LIMITS.lines) c.add('lines', 'tooManyLines');
   const lines = drafts.map((d, i): DocumentLine => {
+    if (d.group && d.group.key !== drafts[i - 1]?.group?.key) c.text(linePath(i, 'group'), d.group.title, DOCUMENT_LIMITS.groupTitle);
+    const group = d.group?.title.trim() ?? '';
     const name = c.text(linePath(i, 'name'), d.name, ITEM_LIMITS.name);
     const description = c.optionalText(linePath(i, 'description'), d.description, ITEM_LIMITS.description);
     const quantity = c.quantity(linePath(i, 'quantity'), d.quantity, locale, DOCUMENT_LIMITS.maxQuantity);
@@ -170,7 +200,7 @@ export function readLines<F extends string>(
     if (sized && !lineNetInRange(unitPrice, quantity)) c.add(linePath(i, 'quantity'), 'lineTooLarge');
     const limit = sized && lineNetInRange(unitPrice, quantity) ? magnitude(lineNet(unitPrice, quantity)) : null;
     const discount = readDiscount(c, linePath(i, 'discountValue'), d.discountKind, d.discountValue, locale, limit);
-    return { name, description, quantity, unit: d.unit, unitPrice, vatRate: d.vatRate, discount };
+    return { group, name, description, quantity, unit: d.unit, unitPrice, vatRate: d.vatRate, discount };
   });
   const readable = drafts.every((_, i) => c.passed(linePath(i, 'quantity')) && c.passed(linePath(i, 'unitPrice')) && c.passed(linePath(i, 'discountValue')));
   if (readable && hasNegativeRate(documentTotals(lines, withoutVat, NO_DISCOUNT))) c.add('lines', 'negativeTotal');
@@ -207,7 +237,7 @@ export function draftLine(d: LineDraft, locale: MoneyLocale): DocumentLine | nul
   if (qty === null || price === null || price < 0 || qty === 0 || Math.abs(qty) > DOCUMENT_LIMITS.maxQuantity || !lineNetInRange(price, qty)) return null;
   const discount = readableDiscount(d.discountKind, d.discountValue, locale, magnitude(lineNet(price, qty)));
   if (discount === null) return null;
-  return { name: d.name, description: d.description, quantity: qty, unit: d.unit, unitPrice: price, vatRate: d.vatRate, discount };
+  return { group: d.group?.title ?? '', name: d.name, description: d.description, quantity: qty, unit: d.unit, unitPrice: price, vatRate: d.vatRate, discount };
 }
 
 /** The net amount of a draft line after its discount while it is typed, or null as long as it cannot be read */

@@ -54,6 +54,8 @@ export function fillingAidContent(src: FillingAidSource): DocumentContent {
       headers: { pos: src.headers.key, name: src.headers.name, quantity: '', unit: '', price: src.headers.detail, rate: '', total: src.headers.amount },
       showRate: false,
       rows: src.rows.map((r) => ({ pos: r.key, name: r.name, description: r.description, quantity: '', unit: '', price: r.detail, rate: '', total: r.amount })),
+      groups: [],
+      summary: null,
     },
     totals: src.totals,
     notes: src.notes,

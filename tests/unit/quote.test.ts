@@ -56,7 +56,7 @@ describe('readQuote', () => {
     const r = readQuote(draft({ subject: ' Relaunch ' }), 'de', false);
     expect(r.ok && r.value).toEqual({
       customerId: 'c1',
-      content: { date: '2026-10-22', validUntil: '2026-11-21', subject: 'Relaunch', introText: '', closingText: '', lines: [], discount: NO_DISCOUNT },
+      content: { date: '2026-10-22', validUntil: '2026-11-21', subject: 'Relaunch', introText: '', closingText: '', lines: [], groupTotalsOnly: false, discount: NO_DISCOUNT },
     });
   });
 
@@ -102,6 +102,7 @@ describe('readQuote', () => {
 
 describe('draft ↔ quote', () => {
   const arbLine = fc.record({
+    group: fc.constantFrom('', 'Material', 'Arbeitslohn'),
     name: fc.string({ minLength: 1, maxLength: 200 }).filter((s) => s.trim() === s && s !== ''),
     description: fc.constantFrom('', 'Zweite Zeile\nund dritte'),
     quantity: fc.integer({ min: -999_999, max: 999_999 }).filter((q) => q !== 0).map(quantity),

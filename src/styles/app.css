@@ -272,6 +272,12 @@ code{font:12px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;backgrou
 .lines{display:flex;flex-direction:column;gap:10px;container-type:inline-size}
 .line{margin:0;padding:12px 0 0;border:0;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:8px;min-width:0}
 .line:first-child{border-top:0;padding-top:0}
+/* A group of lines (F39): its title above, its sum below */
+.line-group{margin:0;padding:12px;border:1px solid var(--line);border-radius:10px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.line-group-head{display:flex;align-items:flex-end;gap:8px}
+.line-group-head .line-no{margin-top:0;color:var(--text)}
+.line-group-total{display:flex;justify-content:space-between;gap:16px;margin:0;padding-top:10px;border-top:1px solid var(--line);font-weight:600}
+.issued-group-total td{font-weight:600}
 /* One row when the card is wide enough (from about 1280 px with a side panel), two rows below, four on a phone */
 .line-main{display:grid;gap:8px;align-items:start;grid-template-columns:22px minmax(0,1fr) 72px 112px 128px 76px minmax(100px,max-content);grid-template-areas:"no name qty unit price rate total"}
 .line-no{flex:0 0 22px;height:34px;margin-top:22px;display:grid;place-items:center;font-size:12px;font-weight:600;color:var(--text-3)}

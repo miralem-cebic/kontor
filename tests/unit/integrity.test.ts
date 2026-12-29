@@ -1,3 +1,4 @@
+import type { IssuedInfo } from '../../src/domain/invoice';
 import { describe, expect, it } from 'vitest';
 import { auditLineHash, canonicalJson, chainedLine, integrityFindings, recordSha256, type IntegrityInput } from '../../src/data/integrity';
 import { brandId, type DocumentId } from '../../src/data/ids';
@@ -62,9 +63,9 @@ const file = (lines: readonly string[]) => lines.map((l) => `${l}\n`).join('');
 const docId = brandId<'DocumentId'>('5f0c4a52-1c33-4d6e-8f3a-2b8d3c4e5f60');
 const quoteId = brandId<'DocumentId'>('6a1d5b63-2d44-4e7f-9a4b-3c9e4d5f6a71');
 
-function issuedInvoice(over: { number?: string; recordSha256?: string | null; id?: DocumentId } = {}): DocumentFile {
+function issuedInvoice(over: { number?: string; recordSha256?: string | null; id?: DocumentId; xml?: IssuedInfo['xml'] } = {}): DocumentFile {
   const number = over.number ?? 'RE-2026-0001';
-  return { ...makeInvoice(brandId('c1'), brandId('a1'), sampleInvoice(), null), id: over.id ?? docId, issued: { ...sampleIssued(number), recordSha256: over.recordSha256 ?? null } };
+  return { ...makeInvoice(brandId('c1'), brandId('a1'), sampleInvoice(), null), id: over.id ?? docId, issued: { ...sampleIssued(number), recordSha256: over.recordSha256 ?? null, xml: over.xml ?? null } };
 }
 
 const finalizedQuote = (): DocumentFile => ({ ...makeQuote(brandId('c1'), sampleQuote()), id: quoteId, issued: { ...sampleIssued('AN-2026-0001'), recordSha256: null } });
@@ -76,7 +77,7 @@ const input = (over: Partial<IntegrityInput> = {}): IntegrityInput => ({
   issuedFiles: { invoice: [], quote: [] },
   reservations: { invoice: [], quote: [] },
   audit: { months: [], others: [] },
-  pdfSha256: null,
+  fileSha256: null,
   ...over,
 });
 
@@ -196,9 +197,21 @@ describe('integrityFindings: records and their PDFs', () => {
   it('with the PDFs read, reports one whose SHA-256 is not the one recorded on issue', () => {
     const files = { invoice: ['RE-2026-0001.pdf'], quote: ['AN-2026-0001.pdf'] };
     const documents = [issuedInvoice(), finalizedQuote()];
-    expect(integrityFindings(input({ documents, issuedFiles: files, pdfSha256: new Map([[docId, 'a'.repeat(64)], [quoteId, 'a'.repeat(64)]]) }))).toEqual([]);
-    expect(integrityFindings(input({ documents, issuedFiles: files, pdfSha256: new Map([[docId, 'a'.repeat(64)], [quoteId, 'd'.repeat(64)]]) }))).toEqual([
+    expect(integrityFindings(input({ documents, issuedFiles: files, fileSha256: new Map([['documents/issued/RE-2026-0001.pdf', 'a'.repeat(64)], ['documents/quotes/AN-2026-0001.pdf', 'a'.repeat(64)]]) }))).toEqual([]);
+    expect(integrityFindings(input({ documents, issuedFiles: files, fileSha256: new Map([['documents/issued/RE-2026-0001.pdf', 'a'.repeat(64)], ['documents/quotes/AN-2026-0001.pdf', 'd'.repeat(64)]]) }))).toEqual([
       { kind: 'pdfChanged', documentId: quoteId, number: 'AN-2026-0001', file: 'documents/quotes/AN-2026-0001.pdf' },
     ]);
+  });
+
+  it('checks the XML of an invoice like its PDF', () => {
+    const documents = [issuedInvoice({ xml: { file: 'RE-2026-0001.xml', sha256: 'e'.repeat(64) } })];
+    const both = { invoice: ['RE-2026-0001.pdf', 'RE-2026-0001.xml'], quote: [] };
+    const hashes = (xml: string) => new Map([['documents/issued/RE-2026-0001.pdf', 'a'.repeat(64)], ['documents/issued/RE-2026-0001.xml', xml.repeat(64)]]);
+    const found = { documentId: docId, number: 'RE-2026-0001', file: 'documents/issued/RE-2026-0001.xml' };
+    expect(integrityFindings(input({ documents, issuedFiles: both, fileSha256: hashes('e') }))).toEqual([]);
+    expect(integrityFindings(input({ documents, issuedFiles: both, fileSha256: hashes('f') }))).toEqual([{ kind: 'xmlChanged', ...found }]);
+    expect(integrityFindings(input({ documents, issuedFiles: { invoice: ['RE-2026-0001.pdf'], quote: [] } }))).toEqual([{ kind: 'xmlMissing', ...found }]);
+    // an XML the record does not know is a stranger
+    expect(integrityFindings(input({ documents: [issuedInvoice()], issuedFiles: both }))).toEqual([{ kind: 'fileUnowned', file: 'documents/issued/RE-2026-0001.xml' }]);
   });
 });

@@ -187,7 +187,8 @@ export function footerColumns(company: FooterSource, account: AccountDetails | n
   ].filter((column) => column.length > 0);
 }
 
-const NOTE_KEY = {
+/** The note on VAT of a document without it, for the PDF and the e-invoice */
+export const NOTE_KEY = {
   smallBusiness: 'totals.smallBusiness',
   reverseCharge: 'totals.reverseCharge',
   intraCommunitySupply: 'totals.intraCommunitySupply',
@@ -333,7 +334,7 @@ function quoteInfo(q: QuoteFile, customer: ContactProfile | null, number: string
  * "26.11.2026, 09:00 Uhr – 27.11.2026, 16:00 Uhr" over a period, where the start time is on the first day and the end
  * time on the last.
  */
-function serviceRow(inv: InvoiceFile, lang: Lang): InfoRow {
+export function serviceRow(inv: InvoiceFile, lang: Lang): InfoRow {
   const time = inv.serviceTime;
   const at = (date: string, t: string) => (t ? tIn(lang, 'pdf.atTime', { date: formatDate(date, lang), time: t }) : formatDate(date, lang));
   switch (inv.service.kind) {

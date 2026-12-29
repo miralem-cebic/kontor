@@ -1,6 +1,6 @@
 import type { DocumentId } from '../data/ids';
 import type { BankAccount, DocumentFile } from '../data/types';
-import type { IssuedInfo } from '../domain/invoice';
+import type { IssuedFileRef, IssuedInfo } from '../domain/invoice';
 import { tIn, type MessageKey } from '../i18n';
 import { saveFile } from '../lib/browser';
 import { sha256Hex } from '../lib/sha256';
@@ -64,22 +64,30 @@ const issuedTitle = (doc: DocumentFile): MessageKey => (doc.kind === 'quote' ? '
 export const issuedPdfName = (doc: DocumentFile, issued: IssuedInfo): string =>
   pdfFileName([tIn(issued.snapshot.customer.language, issuedTitle(doc)), issued.number, issued.snapshot.customer.name]);
 
+/** The name of an issued invoice's XRechnung: that of its PDF with another extension */
+export const issuedXmlName = (doc: DocumentFile, issued: IssuedInfo): string => issuedPdfName(doc, issued).replace(/\.pdf$/, '.xml');
+
 /**
- * The file written when the invoice was issued or the quote finalized; it is downloaded even when it changed since,
- * and the result says so
+ * Downloads a file written when the document was issued, also when it changed since; the result says so
  */
-async function downloadIssued(doc: DocumentFile, issued: IssuedInfo): Promise<PdfResult> {
+async function downloadIssued(doc: DocumentFile, ref: IssuedFileRef, fileName: string, type: string): Promise<PdfResult> {
   const repo = openRepository();
   if (!repo) return { ok: false };
-  const read = await repo.readIssuedFile(doc.kind, issued.pdf.file);
+  const read = await repo.readIssuedFile(doc.kind, ref.file);
   if (!read.ok) {
-    console.error('Could not read the issued PDF', read.error.cause);
+    console.error('Could not read the issued file', read.error.cause);
     return { ok: false };
   }
-  const changed = (await sha256Hex(read.value.slice())) !== issued.pdf.sha256;
-  const fileName = issuedPdfName(doc, issued);
-  saveFile(read.value, fileName, 'application/pdf');
+  const changed = (await sha256Hex(read.value.slice())) !== ref.sha256;
+  saveFile(read.value, fileName, type);
   return { ok: true, fileName, missing: [], changed };
+}
+
+/** Downloads the XRechnung of an issued invoice, as it was written on issue */
+export async function downloadInvoiceXml(id: DocumentId): Promise<PdfResult> {
+  const doc = useApp.getState().documents.get(id);
+  if (!doc?.issued?.xml || doc.deletedAt) return { ok: false };
+  return downloadIssued(doc, doc.issued.xml, issuedXmlName(doc, doc.issued), 'application/xml');
 }
 
 /** Makes the PDF of a saved quote or invoice draft, or reads the stored one of an issued document, and downloads it */
@@ -87,7 +95,7 @@ export async function downloadDocumentPdf(id: DocumentId): Promise<PdfResult> {
   const { company, documents, contacts } = useApp.getState();
   const doc = documents.get(id);
   if (!company || !doc || doc.deletedAt) return { ok: false };
-  if (doc.issued) return downloadIssued(doc, doc.issued);
+  if (doc.issued) return downloadIssued(doc, doc.issued.pdf, issuedPdfName(doc, doc.issued), 'application/pdf');
   const accountId = doc.kind === 'invoice' ? doc.accountId : company.bank.defaultAccountId;
   const account: BankAccount | null = company.bank.accounts.find((a) => a.id === accountId) ?? null;
   const customer = contacts.get(doc.customerId) ?? null;

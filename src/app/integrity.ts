@@ -1,5 +1,5 @@
 import type { DocumentId } from '../data/ids';
-import { integrityFindings, type IntegrityFinding } from '../data/integrity';
+import { integrityFindings, issuedPath, type IntegrityFinding } from '../data/integrity';
 import type { Repository, StorageError, StorageErrorKind } from '../data/repository';
 import { err, ok, type Result } from '../data/result';
 import { NUMBER_RANGES, type DocumentFile, type NumberRange, type Reservation } from '../data/types';
@@ -24,10 +24,10 @@ const failed = (error: StorageError) => err(error);
 /**
  * Reads the folder in the order the issue flow writes it backwards: the log first, then the documents (`records`, taken
  * only then), then the PDFs and the range files. A document issued while the check runs then has its record, PDF and
- * reservation in what is read after its line, and is no finding. `readPdfs`: also read every PDF of an issued document
- * for its SHA-256.
+ * reservation in what is read after its line, and is no finding. `readFiles`: also read the PDF and the XML of
+ * every issued document for their SHA-256.
  */
-export async function checkFolder(repo: Repository, records: () => FolderRecords, readPdfs: boolean): Promise<Result<IntegrityFinding[], StorageError>> {
+export async function checkFolder(repo: Repository, records: () => FolderRecords, readFiles: boolean): Promise<Result<IntegrityFinding[], StorageError>> {
   const audit = await repo.readAuditLog();
   if (!audit.ok) return failed(audit.error);
   const { documents, changed, unreadable } = records();
@@ -41,17 +41,20 @@ export async function checkFolder(repo: Repository, records: () => FolderRecords
     if (!numbering.ok) return failed(numbering.error);
     reservations[range] = numbering.value?.reservations ?? [];
   }
-  let pdfSha256: Map<DocumentId, string> | null = null;
-  if (readPdfs) {
-    pdfSha256 = new Map();
+  let fileSha256: Map<string, string> | null = null;
+  if (readFiles) {
+    fileSha256 = new Map();
     for (const doc of documents) {
-      if (!doc.issued || !issuedFiles[doc.kind].includes(doc.issued.pdf.file)) continue;
-      const bytes = await repo.readIssuedFile(doc.kind, doc.issued.pdf.file);
-      if (!bytes.ok) return failed(bytes.error);
-      pdfSha256.set(doc.id, await sha256Hex(bytes.value.slice()));
+      if (!doc.issued) continue;
+      for (const ref of [doc.issued.pdf, doc.issued.xml]) {
+        if (!ref || !issuedFiles[doc.kind].includes(ref.file)) continue;
+        const bytes = await repo.readIssuedFile(doc.kind, ref.file);
+        if (!bytes.ok) return failed(bytes.error);
+        fileSha256.set(issuedPath(doc.kind, ref.file), await sha256Hex(bytes.value.slice()));
+      }
     }
   }
-  return ok(integrityFindings({ documents, changed, unreadable, issuedFiles, reservations, audit: audit.value, pdfSha256 }));
+  return ok(integrityFindings({ documents, changed, unreadable, issuedFiles, reservations, audit: audit.value, fileSha256 }));
 }
 
 /** The issued documents whose file had changed when the open company was read; the check on demand reports them again */

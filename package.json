@@ -17,6 +17,7 @@
     "lint:md": "markdownlint-cli2 \"**/*.md\" \"#**/node_modules\" \"#.claude/worktrees\"",
     "test": "vitest run",
     "test:e2e": "npm run build && playwright test",
+    "test:einvoice": "node scripts/fetch-kosit.mjs && vitest run --config vitest.einvoice.config.ts",
     "check:file": "node scripts/check-file-protocol.mjs",
     "fonts:subset": "node scripts/subset-pdf-fonts.mjs"
   },
@@ -27,7 +28,7 @@
     "date-fns": "^4.4.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "zustand": "^5.1.0"
+    "zustand": "^5.1.1"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

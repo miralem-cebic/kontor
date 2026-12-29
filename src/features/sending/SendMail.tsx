@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { TextArea, TextField } from '../../components/Field';
-import { currentMailDefaults, openMailProgram, saveMailFile, type SendSource } from '../../app/sending';
+import { CheckField, TextArea, TextField } from '../../components/Field';
+import { currentMailDefaults, currentXmlChoice, openMailProgram, saveMailFile, type SendSource } from '../../app/sending';
 import { readMailDraft, SEND_LIMITS, type MailDraft, type MailField, type MailFieldError } from '../../domain/sending';
 import { t } from '../../i18n';
 import { fieldError, sendFailureText } from '../../lib/labels';
@@ -8,7 +8,7 @@ import { showToast } from '../../store/appStore';
 import { focusFirstError } from '../documents/common';
 
 // E-mail to the customer for an issued document (F04). The form holds the recipient, the subject and the text, filled in
-// from the document; a change is not saved. Two ways out: an .eml file with the PDF attached (a draft in the mail program),
+// from the document; a change is not saved. Two ways out: an .eml file with the PDF (and the XRechnung) attached (a draft in the mail program),
 // or the mail program opened with a mailto: link, after the PDF has been downloaded to be attached by hand. kontor sends
 // nothing; the audit log records that a mail was prepared.
 
@@ -40,6 +40,8 @@ interface FormProps {
 /** The mail as the form holds it, with the two ways out; a problem with the fields is shown by the field */
 export function SendMailForm({ source, onDone }: FormProps) {
   const [draft, setDraft] = useState<MailDraft>(() => currentMailDefaults(source));
+  const [xml] = useState(() => currentXmlChoice(source));
+  const [withXml, setWithXml] = useState(xml.attach);
   const [errors, setErrors] = useState<readonly MailFieldError[]>([]);
   const [busy, setBusy] = useState(false);
   const set = (patch: Partial<MailDraft>) => setDraft((d) => ({ ...d, ...patch }));
@@ -54,7 +56,7 @@ export function SendMailForm({ source, onDone }: FormProps) {
     }
     setErrors([]);
     setBusy(true);
-    const r = how === 'eml' ? await saveMailFile(source, draft) : await openMailProgram(source, draft);
+    const r = how === 'eml' ? await saveMailFile(source, draft, withXml) : await openMailProgram(source, draft, withXml);
     setBusy(false);
     if (!r.ok) {
       if (r.failure === 'fields') {
@@ -87,6 +89,7 @@ export function SendMailForm({ source, onDone }: FormProps) {
       <TextField type="email" label={t('send.to')} value={draft.to} onChange={(to) => set({ to })} error={err('to')} autoComplete="email" required />
       <TextField label={t('send.subject')} value={draft.subject} onChange={(subject) => set({ subject })} error={err('subject')} maxLength={SEND_LIMITS.subject} required />
       <TextArea label={t('send.body')} value={draft.body} onChange={(body) => set({ body })} error={err('body')} hint={t('send.draftNote')} rows={12} maxLength={SEND_LIMITS.body} />
+      {xml.available && <CheckField label={t('send.withXml')} hint={t('send.withXmlHint')} checked={withXml} onChange={setWithXml} />}
       <div className="card-actions">
         <button type="submit" className="btn primary" disabled={busy}>
           {t('send.asEml')}

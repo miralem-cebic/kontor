@@ -1,4 +1,5 @@
 import { sha256 } from '../lib/hmac';
+import type { IssuedFileRef } from '../domain/invoice';
 import type { DocumentId } from './ids';
 import type { AuditLog } from './repository';
 import { ISSUED_DIRS, NUMBER_RANGES, type DocumentFile, type NumberRange, type Reservation } from './types';
@@ -58,12 +59,12 @@ export function auditLines(text: string): { text: string; line: number }[] {
  * What the check finds. `recordChanged`: the record does not match its own hash; `recordDiffersFromLog`: it is not
  * the record the audit log says was issued (another hash, another number, a draft again); `recordMissing`: the log
  * says it was issued, the folder has no record; `pdfMissing`, `pdfChanged`: the PDF of an issued record is gone or
- * has another SHA-256; `fileUnowned`: a file in documents/issued/ or documents/quotes/ that no issued record owns;
+ * has another SHA-256; `xmlMissing`, `xmlChanged`: the same for its XRechnung; `fileUnowned`: a file in documents/issued/ or documents/quotes/ that no issued record owns;
  * `auditFileUnknown`: a file in audit/ that is no month file (a conflict copy of a sync client); `auditLineUnreadable`,
  * `auditChainBroken`: a line of the log that cannot be read, or whose `prev` is not the line before it.
  */
 export type IntegrityFinding =
-  | { kind: 'recordChanged' | 'recordDiffersFromLog' | 'recordMissing' | 'pdfMissing' | 'pdfChanged'; documentId: DocumentId; number: string; file: string }
+  | { kind: 'recordChanged' | 'recordDiffersFromLog' | 'recordMissing' | 'pdfMissing' | 'pdfChanged' | 'xmlMissing' | 'xmlChanged'; documentId: DocumentId; number: string; file: string }
   | { kind: 'fileUnowned' | 'auditFileUnknown'; file: string }
   | { kind: 'auditLineUnreadable' | 'auditChainBroken'; file: string; line: number };
 
@@ -79,12 +80,13 @@ export interface IntegrityInput {
   /** The reservations of each range file */
   reservations: Readonly<Record<NumberRange, readonly Reservation[]>>;
   audit: AuditLog;
-  /** The SHA-256 of the PDF of each issued document as read now; null when the PDFs were not read */
-  pdfSha256: ReadonlyMap<DocumentId, string> | null;
+  /** The SHA-256 of the files of issued documents by their path (`issuedPath`), or null when they were not read */
+  fileSha256: ReadonlyMap<string, string> | null;
 }
 
 const recordPath = (id: DocumentId) => `documents/${id}.json`;
-const issuedPath = (range: NumberRange, file: string) => `documents/${ISSUED_DIRS[range]}/${file}`;
+/** The path of a file of an issued document in the company folder */
+export const issuedPath = (range: NumberRange, file: string) => `documents/${ISSUED_DIRS[range]}/${file}`;
 
 /** A line of the log about issuing (issue, cancel, issueQuote), with what the check needs of it, or null */
 function issueLine(entry: Record<string, unknown>): { documentId: DocumentId; number: string; recordSha256: string | null } | null {
@@ -123,7 +125,7 @@ function auditFindings(log: AuditLog): { findings: IntegrityFinding[]; issues: N
   return { findings, issues };
 }
 
-/** Everything the check finds, in this order: the records, their PDFs, the log */
+/** Everything the check finds, in this order: the records, their files, the log */
 export function integrityFindings(input: IntegrityInput): IntegrityFinding[] {
   const byId = new Map(input.documents.map((d) => [d.id, d]));
   const findings: IntegrityFinding[] = [];
@@ -150,14 +152,18 @@ export function integrityFindings(input: IntegrityInput): IntegrityFinding[] {
     const owned = new Set<string>();
     for (const doc of input.documents) {
       if (doc.kind !== range || !doc.issued) continue;
-      const { number, pdf } = doc.issued;
-      owned.add(pdf.file);
-      const found = { documentId: doc.id, number, file: issuedPath(range, pdf.file) };
-      if (!listed.has(pdf.file)) findings.push({ kind: 'pdfMissing', ...found });
-      else if (input.pdfSha256 && input.pdfSha256.get(doc.id) !== pdf.sha256) findings.push({ kind: 'pdfChanged', ...found });
+      const { number, pdf, xml } = doc.issued;
+      const check = (ref: IssuedFileRef, missing: 'pdfMissing' | 'xmlMissing', changed: 'pdfChanged' | 'xmlChanged') => {
+        owned.add(ref.file);
+        const found = { documentId: doc.id, number, file: issuedPath(range, ref.file) };
+        if (!listed.has(ref.file)) findings.push({ kind: missing, ...found });
+        else if (input.fileSha256 && input.fileSha256.get(found.file) !== ref.sha256) findings.push({ kind: changed, ...found });
+      };
+      check(pdf, 'pdfMissing', 'pdfChanged');
+      if (xml) check(xml, 'xmlMissing', 'xmlChanged');
     }
-    // the PDF of an interrupted issue: written for a number reserved for a document that is not issued yet
-    const interrupted = (file: string) => input.reservations[range].some((r) => `${r.number}.pdf` === file && !byId.get(r.documentId)?.issued);
+    // a file of an interrupted issue: written for a number reserved for a document that is not issued yet
+    const interrupted = (file: string) => input.reservations[range].some((r) => (`${r.number}.pdf` === file || `${r.number}.xml` === file) && !byId.get(r.documentId)?.issued);
     for (const file of input.issuedFiles[range]) if (!owned.has(file) && !interrupted(file)) findings.push({ kind: 'fileUnowned', file: issuedPath(range, file) });
   }
 

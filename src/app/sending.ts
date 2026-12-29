@@ -3,7 +3,7 @@ import { claimTotal } from '../domain/dunning';
 import { dueDate, invoiceTotals } from '../domain/invoice';
 import { mailtoHref } from '../domain/links';
 import { formatCents } from '../domain/money';
-import { buildEml, fillTemplate, readMailDraft, type MailDraft, type MailFieldError, type SendChannel, type SendKind } from '../domain/sending';
+import { buildEml, fillTemplate, readMailDraft, type MailAttachment, type MailDraft, type MailFieldError, type SendChannel, type SendKind } from '../domain/sending';
 import type { DocumentId, DunningId } from '../data/ids';
 import type { Repository, StorageErrorKind } from '../data/repository';
 import { cancellationOf, type CompanyFile, type DocumentFile, type DunningFile, type InvoiceFile } from '../data/types';
@@ -14,7 +14,7 @@ import { sha256Hex } from '../lib/sha256';
 import { fmtIn, tIn, type Lang, type MessageKey } from '../i18n';
 import { makeDunningPdf, type LogoImage } from '../pdf/documentPdf';
 import { useApp } from '../store/appStore';
-import { issuedPdfName, logoImage } from './documentPdf';
+import { issuedPdfName, issuedXmlName, logoImage } from './documentPdf';
 import { dunningsOf } from './dunning';
 import { deviceId } from './issue';
 import { flushWrites, openRepository } from './session';
@@ -41,10 +41,10 @@ export interface SendContext {
   now: Date;
 }
 
-/** Why a mail is not made: the document is not issued, is cancelled, its PDF changed, the letter could not be made, or the storage failed */
+/** Why a mail is not made: the document is not issued, is cancelled, one of its files changed, the letter could not be made, or the storage failed */
 export type SendFailure = 'notReady' | 'cancelled' | 'changed' | 'pdf' | StorageErrorKind;
 
-/** The files a mail attaches, as the audit log names them: the stored PDF with its SHA-256; a letter has none */
+/** The files a mail attaches, as the audit log names them: the stored files with their SHA-256; a letter has none */
 export type AttachedFiles = { file: string; sha256: string }[];
 
 /** A mail that is not made: `fields` when the text has problems (the form shows them), otherwise the reason of SendFailure */
@@ -170,8 +170,14 @@ export function mailDefaults(source: SendSource, state: Pick<SendContext, 'docum
   };
 }
 
-/** The PDF a mail attaches: the stored file of an issued document, checked, or the letter of a dunning made now */
-async function attachmentOf(source: SendSource, ctx: SendContext): Promise<{ ok: true; name: string; bytes: Uint8Array; files: AttachedFiles } | { ok: false; failure: SendFailure }> {
+/** What a mail attaches; `name` is the name of the PDF, after which the mail is named */
+type Attached = { ok: true; name: string; attachments: MailAttachment[]; files: AttachedFiles };
+
+/**
+ * The files a mail attaches: the stored PDF of an issued document, with its XRechnung when `withXml` asks for it and there
+ * is one, or the letter of a dunning made now
+ */
+async function attachmentsOf(source: SendSource, ctx: SendContext, withXml: boolean): Promise<Attached | { ok: false; failure: SendFailure }> {
   if (source.kind === 'dunning') {
     const invoice = issuedInvoiceOf(source.documentId, ctx.documents);
     if (!invoice) return { ok: false, failure: 'notReady' };
@@ -181,7 +187,7 @@ async function attachmentOf(source: SendSource, ctx: SendContext): Promise<{ ok:
     if (!letter) return { ok: false, failure: 'notReady' };
     try {
       const pdf = await makeDunningPdf({ invoice, dunning: letter.dunning, dunnings: letter.upTo, lang: invoice.issued.snapshot.customer.language }, ctx.logo, ctx.now);
-      return { ok: true, name: pdf.fileName, bytes: pdf.bytes, files: [] };
+      return { ok: true, name: pdf.fileName, attachments: [{ name: pdf.fileName, type: 'application/pdf', data: pdf.bytes }], files: [] };
     } catch (e) {
       console.error('Could not make the letter', e);
       return { ok: false, failure: 'pdf' };
@@ -190,11 +196,27 @@ async function attachmentOf(source: SendSource, ctx: SendContext): Promise<{ ok:
 
   const doc = issuedOf(source.kind, source.documentId, ctx.documents);
   if (!doc) return { ok: false, failure: 'notReady' };
-  const read = await ctx.repo.readIssuedFile(doc.kind, doc.issued.pdf.file);
-  if (!read.ok) return { ok: false, failure: read.error.kind };
-  // a PDF that changed on disk since it was issued is not sent: the mail would not say what the document says
-  if ((await sha256Hex(read.value.slice())) !== doc.issued.pdf.sha256) return { ok: false, failure: 'changed' };
-  return { ok: true, name: issuedPdfName(doc, doc.issued), bytes: read.value, files: [{ file: doc.issued.pdf.file, sha256: doc.issued.pdf.sha256 }] };
+  const { pdf, xml } = doc.issued;
+  const name = issuedPdfName(doc, doc.issued);
+  const wanted = [{ ref: pdf, name, type: 'application/pdf' }, ...(withXml && xml ? [{ ref: xml, name: issuedXmlName(doc, doc.issued), type: 'application/xml' }] : [])];
+  const attachments: MailAttachment[] = [];
+  for (const w of wanted) {
+    const read = await ctx.repo.readIssuedFile(doc.kind, w.ref.file);
+    if (!read.ok) return { ok: false, failure: read.error.kind };
+    // a file that changed on disk since it was issued is not sent: the mail would not say what the document says
+    if ((await sha256Hex(read.value.slice())) !== w.ref.sha256) return { ok: false, failure: 'changed' };
+    attachments.push({ name: w.name, type: w.type, data: read.value });
+  }
+  return { ok: true, name, attachments, files: wanted.map((w) => ({ file: w.ref.file, sha256: w.ref.sha256 })) };
+}
+
+/**
+ * Can a mail about the source attach an XRechnung, and does it by default? A company gets it with the PDF; for a private
+ * person the PDF is the invoice, and the XML is offered.
+ */
+export function xmlChoice(source: SendSource, documents: SendContext['documents']): { available: boolean; attach: boolean } {
+  const doc = source.kind === 'dunning' ? null : issuedOf(source.kind, source.documentId, documents);
+  return doc?.issued.xml ? { available: true, attach: doc.issued.snapshot.customer.kind === 'company' } : { available: false, attach: false };
 }
 
 /** A boundary between the parts of a mail: random, letters, digits and "-" only */
@@ -203,17 +225,17 @@ function newBoundary(): string {
   return `kontor-${Array.from(random, (b) => b.toString(16).padStart(2, '0')).join('')}`;
 }
 
-/** The mail as a file (.eml) with its PDF attached; the text is checked first, then the PDF */
-export async function mailFile(source: SendSource, draft: MailDraft, ctx: SendContext): Promise<MailFile | MailFileFailure> {
+/** The mail as a file (.eml) with its files attached (`withXml`: also the XRechnung); the text is checked first, then the files */
+export async function mailFile(source: SendSource, draft: MailDraft, ctx: SendContext, withXml = false): Promise<MailFile | MailFileFailure> {
   const checked = readMailDraft(draft);
   if (!checked.ok) return { ok: false, failure: 'fields', problems: checked.error };
-  const attached = await attachmentOf(source, ctx);
+  const attached = await attachmentsOf(source, ctx, withXml);
   if (!attached.ok) return attached;
   const bytes = buildEml({
     to: checked.value.to,
     subject: checked.value.subject,
     body: checked.value.body,
-    attachment: { name: attached.name, type: 'application/pdf', data: attached.bytes },
+    attachments: attached.attachments,
     date: ctx.now,
     boundary: newBoundary(),
   });
@@ -246,10 +268,10 @@ async function openSendContext(): Promise<SendContext | StorageErrorKind> {
 }
 
 /** Prepares the mail as an .eml file and downloads it; a mail program opens it as a draft */
-export async function saveMailFile(source: SendSource, draft: MailDraft): Promise<SendOutcome> {
+export async function saveMailFile(source: SendSource, draft: MailDraft, withXml: boolean): Promise<SendOutcome> {
   const ctx = await openSendContext();
   if (typeof ctx === 'string') return { ok: false, failure: ctx };
-  const made = await mailFile(source, draft, ctx);
+  const made = await mailFile(source, draft, ctx, withXml);
   if (!made.ok) return made;
   saveFile(made.bytes, made.fileName, 'message/rfc822');
   const auditWritten = await recordSend(source, draft, 'eml', made.files, ctx);
@@ -257,22 +279,22 @@ export async function saveMailFile(source: SendSource, draft: MailDraft): Promis
 }
 
 /**
- * Downloads the PDF and opens the mail program with a new mail to the customer, the subject and the text filled in. A
- * mailto: link cannot carry the PDF, so the user attaches it; a text too long for the link is copied by hand.
+ * Downloads the files and opens the mail program with a new mail to the customer, the subject and the text filled in. A
+ * mailto: link cannot carry them, so the user attaches them; a text too long for the link is copied by hand.
  */
-export async function openMailProgram(source: SendSource, draft: MailDraft): Promise<SendOutcome> {
+export async function openMailProgram(source: SendSource, draft: MailDraft, withXml: boolean): Promise<SendOutcome> {
   const ctx = await openSendContext();
   if (typeof ctx === 'string') return { ok: false, failure: ctx };
   const checked = readMailDraft(draft);
   if (!checked.ok) return { ok: false, failure: 'fields', problems: checked.error };
-  const attached = await attachmentOf(source, ctx);
+  const attached = await attachmentsOf(source, ctx, withXml);
   if (!attached.ok) return attached;
   const link = mailtoHref(checked.value.to, checked.value.subject, checked.value.body);
   if (!link) return { ok: false, failure: 'fields', problems: [{ field: 'to', problem: 'email' }] };
-  saveFile(attached.bytes, attached.name, 'application/pdf');
+  for (const a of attached.attachments) saveFile(a.data, a.name, a.type);
   openMailLink(link.href);
   const auditWritten = await recordSend(source, checked.value, 'mailto', attached.files, ctx);
-  return { ok: true, fileName: attached.name, auditWritten, bodyIncluded: link.bodyIncluded };
+  return { ok: true, fileName: attached.attachments.map((a) => a.name).join(', '), auditWritten, bodyIncluded: link.bodyIncluded };
 }
 
 /** The defaults of a mail, read from the open company's store when a form opens */
@@ -280,3 +302,6 @@ export function currentMailDefaults(source: SendSource): MailDraft {
   const { documents, dunnings } = useApp.getState();
   return mailDefaults(source, { documents, dunnings });
 }
+
+/** Whether the form offers the XRechnung, and starts with it chosen, read from the open company's store */
+export const currentXmlChoice = (source: SendSource): { available: boolean; attach: boolean } => xmlChoice(source, useApp.getState().documents);
